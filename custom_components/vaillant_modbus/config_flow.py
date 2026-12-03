@@ -190,7 +190,7 @@ class VaillantConfigFlow(ConfigFlow, domain=DOMAIN):
                 connection_entry_id = str(user_input[CONF_CONNECTION])
                 unit_id = int(user_input[CONF_UNIT_ID])
                 access_mode = str(user_input.get(CONF_ACCESS_MODE, DEFAULT_ACCESS_MODE))
-            except (KeyError, TypeError, ValueError):
+            except KeyError, TypeError, ValueError:
                 errors["base"] = "invalid_unit_id"
             else:
                 if not 1 <= unit_id <= MAX_UNIT_ID:

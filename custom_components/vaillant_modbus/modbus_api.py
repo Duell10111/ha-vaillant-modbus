@@ -153,7 +153,7 @@ def connection_options(hass: HomeAssistant) -> list[dict[str, str]]:
     try:
         modbus_mod = import_module("homeassistant.components.modbus.modbus")
         hubs = hass.data.get(modbus_mod.DATA_MODBUS_HUBS, {})
-    except (ImportError, AttributeError):
+    except ImportError, AttributeError:
         hubs = {}
     options.extend(
         {

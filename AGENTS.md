@@ -10,7 +10,8 @@ These instructions apply to the entire repository unless a more specific
 This repository contains the `vaillant_modbus` Home Assistant custom
 integration for the Vaillant Gateway eBUS/Modbus SV2. Production integration
 code lives in `custom_components/vaillant_modbus/`, and tests live in `tests/`.
-The supported runtime is Python 3.13 or newer.
+The supported runtime is Python 3.14.2 or newer and Home Assistant 2026.8
+or newer.
 
 `vpn_container/` provides the VPN path used to reach the remote Modbus TCP
 gateway. Its Compose stack runs Gluetun with a custom OpenVPN configuration and

@@ -101,6 +101,9 @@ class VaillantCoordinator(DataUpdateCoordinator[VaillantData]):
         )
         self.unit = unit
         self.unit_id = unit_id
+        # Registry id of the gateway device, set during entry setup so component
+        # devices can link to it through ``via_device_id``.
+        self.gateway_device_id: str | None = None
         self._write_lock = asyncio.Lock()
         self._last_optional_probe: datetime | None = None
         self._reported_failed_blocks: set[str] = set()

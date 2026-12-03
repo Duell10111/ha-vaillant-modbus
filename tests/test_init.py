@@ -113,10 +113,13 @@ async def test_disabling_a_circuit_cleans_up_its_registry_entries(
         await hass.async_block_till_done()
 
         assert hass.states.get("select.vaillant_heating_circuit_2_mode") is not None
-        device_identifiers = {
-            (DOMAIN, f"{entry.entry_id}/1/heating_circuit_2"),
-        }
-        assert device_registry.async_get_device(device_identifiers) is not None
+        device_identifier = (DOMAIN, f"{entry.entry_id}/1/heating_circuit_2")
+        assert (
+            device_registry.async_get_device_by_identifier(
+                device_identifier, entry.entry_id
+            )
+            is not None
+        )
 
         hass.config_entries.async_update_entry(
             entry,
@@ -127,7 +130,12 @@ async def test_disabling_a_circuit_cleans_up_its_registry_entries(
 
     assert entry.state is ConfigEntryState.LOADED
     assert hass.states.get("select.vaillant_heating_circuit_2_mode") is None
-    assert device_registry.async_get_device(device_identifiers) is None
+    assert (
+        device_registry.async_get_device_by_identifier(
+            device_identifier, entry.entry_id
+        )
+        is None
+    )
     assert (
         entity_registry.async_get_entity_id(
             "select", DOMAIN, f"{entry.entry_id}/1/heating_circuit_2_mode"
@@ -142,6 +150,44 @@ async def test_disabling_a_circuit_cleans_up_its_registry_entries(
         )
         is not None
     )
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+@pytest.mark.usefixtures("enable_custom_integrations")
+async def test_component_devices_link_to_gateway_by_device_id(
+    hass: HomeAssistant,
+) -> None:
+    """Component devices reference the gateway through its registry id."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Vaillant Modbus Gateway",
+        unique_id="bus-entry:1",
+        data={CONF_CONNECTION: "bus-entry", CONF_UNIT_ID: 1},
+    )
+    entry.add_to_hass(hass)
+    device_registry = dr.async_get(hass)
+
+    with patch(
+        "custom_components.vaillant_modbus.async_get_unit_handle",
+        return_value=MockUnit(_active_responses()),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+    gateway = device_registry.async_get_device_by_identifier(
+        (DOMAIN, f"{entry.entry_id}/1"), entry.entry_id
+    )
+    assert gateway is not None
+    assert gateway.via_device_id is None
+    assert entry.runtime_data.gateway_device_id == gateway.id
+
+    hot_water = device_registry.async_get_device_by_identifier(
+        (DOMAIN, f"{entry.entry_id}/1/hot_water"), entry.entry_id
+    )
+    assert hot_water is not None
+    assert hot_water.via_device_id == gateway.id
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()

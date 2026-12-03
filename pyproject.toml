@@ -3,13 +3,14 @@ name = "ha-vaillant-modbus"
 version = "0.2.0"
 description = "Home Assistant custom integration for Vaillant Gateway eBUS/Modbus SV2"
 readme = "README.md"
-requires-python = ">=3.13"
+requires-python = ">=3.14.2"
 license = "MIT"
 dependencies = []
 
 [project.optional-dependencies]
 dev = [
-  "homeassistant>=2026.7.0",
+  "homeassistant>=2026.8.0",
+  "modbus-connection[tmodbus]>=4.10",
   "pytest>=8.3",
   "pytest-asyncio>=0.25",
   "pytest-homeassistant-custom-component>=0.13.300",
@@ -23,7 +24,7 @@ testpaths = ["tests"]
 addopts = "-q"
 
 [tool.ruff]
-target-version = "py313"
+target-version = "py314"
 line-length = 88
 src = ["custom_components", "tests"]
 

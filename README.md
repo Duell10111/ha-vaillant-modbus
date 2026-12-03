@@ -34,6 +34,8 @@ not take down the gateway.
 
 ## Prerequisites
 
+Home Assistant 2026.8 or newer is required.
+
 Configure the Modbus transport in Home Assistant first. With the newer shared
 connection integration, add a `modbus_connection` in **Settings > Devices &
 services**. On Home Assistant versions that still use the YAML Modbus hub:

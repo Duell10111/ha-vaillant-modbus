@@ -67,7 +67,7 @@ class VaillantEntity(CoordinatorEntity[VaillantCoordinator]):
                 manufacturer=MANUFACTURER,
                 name=_COMPONENT_NAMES[component],
                 translation_key=component,
-                via_device=gateway_identifier,
+                via_device_id=coordinator.gateway_device_id,
             )
 
     @property

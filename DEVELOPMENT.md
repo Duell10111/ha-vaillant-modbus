@@ -3,7 +3,8 @@
 ## Environment
 
 Create a virtual environment with the Python version required by the target
-Home Assistant release, then install the development extras:
+Home Assistant release (Python 3.14.2 or newer for Home Assistant 2026.8+),
+then install the development extras:
 
 ```bash
 python3 -m venv .venv
