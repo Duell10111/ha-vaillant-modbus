@@ -13,6 +13,14 @@ htmlcov/
 config/
 deps/
 
+# VPN credentials (runtime mounts, never commit)
+vpn_container/*.crt
+vpn_container/*.key
+vpn_container/*.pem
+
+# Vaillant Modbus manual (copyrighted, keep local only)
+/01_Modbus_Handbuch_V120.pdf
+
 # IDEs and operating systems
 /.idea/
 *.iml
