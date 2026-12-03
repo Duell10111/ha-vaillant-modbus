@@ -182,6 +182,17 @@ logger:
 Restart or reload logging, reproduce the issue, and download diagnostics. Do
 not post a complete Home Assistant configuration publicly.
 
+## Troubleshooting
+
+**All entities are unavailable after a power loss of the heating system.**
+If the gateway is reached through its OpenVPN server, its clock has probably
+been reset. The gateway then rejects the VPN client certificate as `not yet
+valid`, and no Modbus traffic reaches it. Setting the clock restores the
+connection, and NTP prevents the problem from coming back. See
+[vpn_container/README.md](vpn_container/README.md#gateway-clock) for the
+symptoms, the immediate fix, and a local NTP server for gateways that have no
+default route or DNS.
+
 ## Known limitations
 
 - Time programs in registers `600`–`613` are intentionally not supported in
