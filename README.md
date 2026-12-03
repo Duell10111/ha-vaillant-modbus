@@ -6,10 +6,11 @@ heating circuits (circuits 2 and 3 opt-in), heat-pump parameters, up to two
 heat generators, errors, and energy counters. Version: **0.1.0**; domain: `vaillant_modbus`.
 
 The SV2 gateway translates data between a Vaillant eBUS heating system and
-Modbus. This integration does not open another TCP, UDP, or serial connection.
-It borrows the connection managed by Home Assistant. It prefers Home
-Assistant's shared `modbus_connection` per-unit API and also supports the
-existing Home Assistant `modbus` hub during the Core API transition.
+Modbus. The integration never opens its own TCP, UDP, or serial connection.
+It holds a unit on the shared Modbus TCP connection that Home Assistant's
+`modbus` integration creates, shares between integrations, reconnects, and
+closes (`modbus.async_get_unit`). Entries created earlier on a YAML `modbus`
+hub keep working until Home Assistant removes that access path in 2027.10.
 
 ## Supported systems
 
@@ -34,22 +35,19 @@ not take down the gateway.
 
 ## Prerequisites
 
-Home Assistant 2026.8 or newer is required.
+Home Assistant 2026.9 or newer is required.
 
-Configure the Modbus transport in Home Assistant first. With the newer shared
-connection integration, add a `modbus_connection` in **Settings > Devices &
-services**. On Home Assistant versions that still use the YAML Modbus hub:
+You need the host name or IP address and the Modbus TCP port of the gateway
+(usually `502`). No YAML Modbus hub is needed: Home Assistant opens the
+connection when the integration is set up. New entries support Modbus TCP only.
 
-```yaml
-modbus:
-  - name: vaillant_gateway
-    type: tcp
-    host: 192.0.2.10
-    port: 502
-```
+### Migrating from a YAML Modbus hub
 
-Serial and RTU-over-TCP connections are supported as long as Home Assistant
-owns them. Do not configure the same physical link twice.
+Entries created on a YAML `modbus` hub keep working, but Home Assistant removes
+that access path in 2027.10, so a repair issue is shown for them. Open the
+integration, choose **Reconfigure**, and enter the host and port of the
+gateway. Entity IDs, options, and history are kept. Afterwards, remove the YAML
+hub if nothing else uses it, so the gateway is not connected twice.
 
 ## Local installation
 
@@ -81,19 +79,19 @@ HACS-specific runtime logic.
 
 ## Setup
 
-1. Configure and start the Modbus connection in Home Assistant.
-2. Add **Vaillant Modbus Gateway** under **Settings > Devices & services**.
-3. Select the existing Modbus connection.
-4. Enter the gateway Unit ID (`1` by default; valid range `1`–`247`).
-5. Choose the access mode. **Read only** is the default for new installations
+1. Add **Vaillant Modbus Gateway** under **Settings > Devices & services**.
+2. Enter the host and port of the gateway.
+3. Enter the gateway Unit ID (`1` by default; valid range `1`–`247`).
+4. Choose the access mode. **Read only** is the default for new installations
    and never sends a write to the heating system; **Read and write** allows
    changes from Home Assistant.
-6. Enable heating circuit 2 and heating circuit 3 if the system has them. Both
+5. Enable heating circuit 2 and heating circuit 3 if the system has them. Both
    are **off by default** and can be switched on independently of each other.
 
 The config flow reads holding registers `3000`–`3005`. Setup is rejected if the
-gateway does not return exactly six valid 16-bit words. A connection/Unit-ID
-pair can be configured only once.
+gateway does not return exactly six valid 16-bit words. A host/port/Unit-ID
+combination can be configured only once. **Reconfigure** changes the address
+of an existing entry.
 
 The polling interval, the access mode, and both optional heating circuits can
 be changed at any time under **Configure**, without removing the integration.
@@ -169,8 +167,8 @@ installer's original configuration.
 Use **Download diagnostics** on the integration entry. The report includes
 gateway/controller versions, status flags, capabilities, the active access
 mode, the enabled heating circuits, last successful poll, and failed optional
-blocks. Connection identifiers and all transport/network
-details are redacted.
+blocks. Host, port, hub names, and all other transport/network details are
+redacted.
 
 ## Debug logging
 

@@ -10,7 +10,6 @@ from custom_components.vaillant_modbus.const import (
     ACCESS_MODE_READ_ONLY,
     ACCESS_MODE_READ_WRITE,
     CONF_ACCESS_MODE,
-    CONF_CONNECTION,
     CONF_HEATING_CIRCUIT_2,
     CONF_HEATING_CIRCUIT_3,
     CONF_UNIT_ID,
@@ -18,6 +17,7 @@ from custom_components.vaillant_modbus.const import (
 )
 from custom_components.vaillant_modbus.coordinator import VaillantCoordinator
 from custom_components.vaillant_modbus.register import REGISTER_BY_KEY
+from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -57,7 +57,7 @@ def _entry(
 ) -> MockConfigEntry:
     entry = MockConfigEntry(
         domain=DOMAIN,
-        data={CONF_CONNECTION: "bus", CONF_UNIT_ID: 1},
+        data={CONF_HOST: "192.0.2.10", CONF_PORT: 502, CONF_UNIT_ID: 1},
         options=options or {},
     )
     entry.add_to_hass(hass)

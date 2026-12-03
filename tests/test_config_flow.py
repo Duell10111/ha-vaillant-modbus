@@ -1,5 +1,7 @@
 """Tests for Vaillant Modbus config flow."""
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -13,116 +15,156 @@ from custom_components.vaillant_modbus.const import (
     CONF_SCAN_INTERVAL,
     CONF_UNIT_ID,
     DOMAIN,
-    MODBUS_CONNECTION_DOMAIN,
 )
 from homeassistant import config_entries
+from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.data_entry_flow import _BaseFlowManagerView
+from modbus_connection import ModbusTcpParams
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from .test_coordinator import MockUnit, _active_responses
 
-
-@pytest.fixture
-def connection_entry(hass: HomeAssistant) -> MockConfigEntry:
-    """Add a selectable modern shared connection entry."""
-    entry = MockConfigEntry(
-        domain=MODBUS_CONNECTION_DOMAIN,
-        title="Heating bus",
-        entry_id="bus-entry",
-    )
-    entry.add_to_hass(hass)
-    return entry
+VALIDATE = "custom_components.vaillant_modbus.config_flow._async_validate_input"
+TEMPORARY_UNIT = "custom_components.vaillant_modbus.modbus_api.async_get_temporary_unit"
+ENDPOINT = {CONF_HOST: "192.0.2.10", CONF_PORT: 502}
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
-async def test_successful_setup(
-    hass: HomeAssistant, connection_entry: MockConfigEntry
-) -> None:
-    """Validate gateway registers and create a config entry."""
+async def _start_user_flow(
+    hass: HomeAssistant, user_input: dict[str, object]
+) -> config_entries.ConfigFlowResult:
+    """Submit the user step directly with raw input.
+
+    Entry setup is stubbed so a created entry never opens a real connection.
+    """
     with patch(
-        "custom_components.vaillant_modbus.config_flow._async_validate_input",
-        AsyncMock(return_value="1.20.0"),
+        "custom_components.vaillant_modbus.async_setup_entry",
+        AsyncMock(return_value=True),
     ):
         result = await hass.config_entries.flow.async_init(
             DOMAIN,
             context={"source": config_entries.SOURCE_USER},
-            data={CONF_CONNECTION: connection_entry.entry_id, CONF_UNIT_ID: 1},
+            data=user_input,
+        )
+        await hass.async_block_till_done()
+    return result
+
+
+@pytest.mark.usefixtures("enable_custom_integrations")
+async def test_user_form_schema_serializes(hass: HomeAssistant) -> None:
+    """The setup form must be serializable for the frontend."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    assert result["type"] is FlowResultType.FORM
+    serialized = _BaseFlowManagerView._prepare_result_json(None, result)
+    names = [field["name"] for field in serialized["data_schema"]]
+    assert names[:3] == [CONF_HOST, CONF_PORT, CONF_UNIT_ID]
+
+
+@pytest.mark.usefixtures("enable_custom_integrations")
+async def test_successful_setup(hass: HomeAssistant) -> None:
+    """Validate gateway registers and store the normalized TCP endpoint."""
+    with patch(VALIDATE, AsyncMock(return_value="1.20.0")) as validate:
+        result = await _start_user_flow(
+            hass, {CONF_HOST: " Gateway.LAN ", CONF_PORT: 5020, CONF_UNIT_ID: 1}
         )
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["data"][CONF_UNIT_ID] == 1
+    assert result["data"] == {
+        CONF_HOST: "gateway.lan",
+        CONF_PORT: 5020,
+        CONF_UNIT_ID: 1,
+        "gateway_version": "1.20.0",
+    }
+    assert result["result"].unique_id == "gateway.lan:5020:1"
+    validate.assert_awaited_once()
+    assert validate.await_args.args[1] == ModbusTcpParams(host="gateway.lan", port=5020)
 
 
 @pytest.mark.usefixtures("enable_custom_integrations")
+async def test_validation_uses_a_temporary_shared_unit(hass: HomeAssistant) -> None:
+    """The config flow borrows a temporary unit and reads registers 3000-3005."""
+    unit = MockUnit(_active_responses())
+    held: list[tuple[ModbusTcpParams, int]] = []
+
+    @asynccontextmanager
+    async def _temporary_unit(
+        _hass: HomeAssistant, params: ModbusTcpParams, unit_id: int
+    ) -> AsyncIterator[MockUnit]:
+        held.append((params, unit_id))
+        yield unit
+
+    with patch(TEMPORARY_UNIT, _temporary_unit):
+        result = await _start_user_flow(hass, {**ENDPOINT, CONF_UNIT_ID: 1})
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert held == [(ModbusTcpParams(host="192.0.2.10", port=502), 1)]
+    assert unit.calls == [(3000, 6)]
+    assert unit.writes == []
+
+
+@pytest.mark.parametrize(
+    "error", [TimeoutError, ConnectionError("down"), HomeAssistantError("in use")]
+)
+@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_connection_not_reachable(
-    hass: HomeAssistant, connection_entry: MockConfigEntry
+    hass: HomeAssistant, error: BaseException | type[BaseException]
 ) -> None:
     """Show a meaningful connection error."""
-    with patch(
-        "custom_components.vaillant_modbus.config_flow._async_validate_input",
-        AsyncMock(side_effect=TimeoutError),
-    ):
-        result = await hass.config_entries.flow.async_init(
-            DOMAIN,
-            context={"source": config_entries.SOURCE_USER},
-            data={CONF_CONNECTION: connection_entry.entry_id, CONF_UNIT_ID: 1},
-        )
+    with patch(VALIDATE, AsyncMock(side_effect=error)):
+        result = await _start_user_flow(hass, {**ENDPOINT, CONF_UNIT_ID: 1})
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": "cannot_connect"}
 
 
+@pytest.mark.parametrize(
+    ("user_input", "error"),
+    [
+        ({**ENDPOINT, CONF_UNIT_ID: 248}, "invalid_unit_id"),
+        ({CONF_HOST: "", CONF_PORT: 502, CONF_UNIT_ID: 1}, "invalid_host"),
+        ({CONF_HOST: "gate way", CONF_PORT: 502, CONF_UNIT_ID: 1}, "invalid_host"),
+        ({CONF_HOST: "192.0.2.10", CONF_PORT: 0, CONF_UNIT_ID: 1}, "invalid_port"),
+        ({CONF_HOST: "192.0.2.10", CONF_PORT: 65536, CONF_UNIT_ID: 1}, "invalid_port"),
+        (
+            {**ENDPOINT, CONF_UNIT_ID: 1, CONF_ACCESS_MODE: "write_only"},
+            "invalid_access_mode",
+        ),
+    ],
+)
 @pytest.mark.usefixtures("enable_custom_integrations")
-async def test_invalid_unit_id(
-    hass: HomeAssistant, connection_entry: MockConfigEntry
+async def test_invalid_input_is_rejected_before_traffic(
+    hass: HomeAssistant, user_input: dict[str, object], error: str
 ) -> None:
-    """Reject an out-of-range unit even when called with raw input."""
-    with patch(
-        "custom_components.vaillant_modbus.config_flow._async_validate_input",
-        AsyncMock(),
-    ) as validate:
-        result = await hass.config_entries.flow.async_init(
-            DOMAIN,
-            context={"source": config_entries.SOURCE_USER},
-            data={CONF_CONNECTION: connection_entry.entry_id, CONF_UNIT_ID: 248},
-        )
+    """Reject invalid raw input without touching the gateway."""
+    with patch(VALIDATE, AsyncMock()) as validate:
+        result = await _start_user_flow(hass, user_input)
     assert result["type"] is FlowResultType.FORM
-    assert result["errors"] == {"base": "invalid_unit_id"}
+    assert result["errors"] == {"base": error}
     validate.assert_not_awaited()
 
 
 @pytest.mark.usefixtures("enable_custom_integrations")
-async def test_duplicate_entry(
-    hass: HomeAssistant, connection_entry: MockConfigEntry
-) -> None:
-    """Prevent duplicate connection and Unit ID pairs."""
+async def test_duplicate_entry(hass: HomeAssistant) -> None:
+    """Prevent duplicate endpoint and Unit ID pairs."""
     MockConfigEntry(
         domain=DOMAIN,
-        unique_id=f"{connection_entry.entry_id}:1",
-        data={CONF_CONNECTION: connection_entry.entry_id, CONF_UNIT_ID: 1},
+        unique_id="192.0.2.10:502:1",
+        data={**ENDPOINT, CONF_UNIT_ID: 1},
     ).add_to_hass(hass)
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN,
-        context={"source": config_entries.SOURCE_USER},
-        data={CONF_CONNECTION: connection_entry.entry_id, CONF_UNIT_ID: 1},
-    )
+    with patch(VALIDATE, AsyncMock()) as validate:
+        result = await _start_user_flow(hass, {**ENDPOINT, CONF_UNIT_ID: 1})
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
+    validate.assert_not_awaited()
 
 
 @pytest.mark.usefixtures("enable_custom_integrations")
-async def test_setup_defaults_to_read_only(
-    hass: HomeAssistant, connection_entry: MockConfigEntry
-) -> None:
+async def test_setup_defaults_to_read_only(hass: HomeAssistant) -> None:
     """A new entry never writes until the user opts in."""
-    with patch(
-        "custom_components.vaillant_modbus.config_flow._async_validate_input",
-        AsyncMock(return_value="1.20.0"),
-    ):
-        result = await hass.config_entries.flow.async_init(
-            DOMAIN,
-            context={"source": config_entries.SOURCE_USER},
-            data={CONF_CONNECTION: connection_entry.entry_id, CONF_UNIT_ID: 1},
-        )
+    with patch(VALIDATE, AsyncMock(return_value="1.20.0")):
+        result = await _start_user_flow(hass, {**ENDPOINT, CONF_UNIT_ID: 1})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["options"] == {
         CONF_ACCESS_MODE: ACCESS_MODE_READ_ONLY,
@@ -132,22 +174,12 @@ async def test_setup_defaults_to_read_only(
 
 
 @pytest.mark.usefixtures("enable_custom_integrations")
-async def test_setup_with_write_access(
-    hass: HomeAssistant, connection_entry: MockConfigEntry
-) -> None:
+async def test_setup_with_write_access(hass: HomeAssistant) -> None:
     """The chosen access mode is stored as an option, not as entry data."""
-    with patch(
-        "custom_components.vaillant_modbus.config_flow._async_validate_input",
-        AsyncMock(return_value="1.20.0"),
-    ):
-        result = await hass.config_entries.flow.async_init(
-            DOMAIN,
-            context={"source": config_entries.SOURCE_USER},
-            data={
-                CONF_CONNECTION: connection_entry.entry_id,
-                CONF_UNIT_ID: 1,
-                CONF_ACCESS_MODE: ACCESS_MODE_READ_WRITE,
-            },
+    with patch(VALIDATE, AsyncMock(return_value="1.20.0")):
+        result = await _start_user_flow(
+            hass,
+            {**ENDPOINT, CONF_UNIT_ID: 1, CONF_ACCESS_MODE: ACCESS_MODE_READ_WRITE},
         )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["options"] == {
@@ -159,49 +191,99 @@ async def test_setup_with_write_access(
 
 
 @pytest.mark.usefixtures("enable_custom_integrations")
-async def test_setup_can_enable_one_heating_circuit(
-    hass: HomeAssistant, connection_entry: MockConfigEntry
-) -> None:
+async def test_setup_can_enable_one_heating_circuit(hass: HomeAssistant) -> None:
     """Optional circuits are opt-in and can be enabled one at a time."""
-    with patch(
-        "custom_components.vaillant_modbus.config_flow._async_validate_input",
-        AsyncMock(return_value="1.20.0"),
-    ):
-        result = await hass.config_entries.flow.async_init(
-            DOMAIN,
-            context={"source": config_entries.SOURCE_USER},
-            data={
-                CONF_CONNECTION: connection_entry.entry_id,
-                CONF_UNIT_ID: 1,
-                CONF_HEATING_CIRCUIT_2: True,
-            },
+    with patch(VALIDATE, AsyncMock(return_value="1.20.0")):
+        result = await _start_user_flow(
+            hass, {**ENDPOINT, CONF_UNIT_ID: 1, CONF_HEATING_CIRCUIT_2: True}
         )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["options"][CONF_HEATING_CIRCUIT_2] is True
     assert result["options"][CONF_HEATING_CIRCUIT_3] is False
 
 
+def _legacy_entry(hass: HomeAssistant) -> MockConfigEntry:
+    """Add an entry that still borrows a YAML Modbus hub."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Vaillant Modbus Gateway",
+        unique_id="legacy:heating:1",
+        data={CONF_CONNECTION: "legacy:heating", CONF_UNIT_ID: 1},
+        options={CONF_ACCESS_MODE: ACCESS_MODE_READ_ONLY},
+    )
+    entry.add_to_hass(hass)
+    return entry
+
+
 @pytest.mark.usefixtures("enable_custom_integrations")
-async def test_setup_rejects_unknown_access_mode(
-    hass: HomeAssistant, connection_entry: MockConfigEntry
+async def test_reconfigure_moves_legacy_entry_to_tcp(hass: HomeAssistant) -> None:
+    """Reconfiguring replaces the hub reference with the TCP endpoint."""
+    entry = _legacy_entry(hass)
+    result = await entry.start_reconfigure_flow(hass)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "reconfigure"
+
+    with (
+        patch(VALIDATE, AsyncMock(return_value="1.21.0")),
+        patch(
+            "custom_components.vaillant_modbus.async_get_unit_handle",
+            return_value=MockUnit(_active_responses()),
+        ),
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {CONF_HOST: "192.0.2.20", CONF_PORT: 5020, CONF_UNIT_ID: 1},
+        )
+        await hass.async_block_till_done()
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.data == {
+        CONF_HOST: "192.0.2.20",
+        CONF_PORT: 5020,
+        CONF_UNIT_ID: 1,
+        "gateway_version": "1.21.0",
+    }
+    assert entry.unique_id == "192.0.2.20:5020:1"
+    assert entry.options[CONF_ACCESS_MODE] == ACCESS_MODE_READ_ONLY
+
+
+@pytest.mark.usefixtures("enable_custom_integrations")
+async def test_reconfigure_rejects_endpoint_of_another_entry(
+    hass: HomeAssistant,
 ) -> None:
-    """An unknown access mode is rejected before any gateway traffic."""
-    with patch(
-        "custom_components.vaillant_modbus.config_flow._async_validate_input",
-        AsyncMock(),
-    ) as validate:
-        result = await hass.config_entries.flow.async_init(
-            DOMAIN,
-            context={"source": config_entries.SOURCE_USER},
-            data={
-                CONF_CONNECTION: connection_entry.entry_id,
-                CONF_UNIT_ID: 1,
-                CONF_ACCESS_MODE: "write_only",
-            },
+    """An entry cannot be moved onto another entry's endpoint and unit."""
+    MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="192.0.2.10:502:1",
+        data={**ENDPOINT, CONF_UNIT_ID: 1},
+    ).add_to_hass(hass)
+    entry = _legacy_entry(hass)
+    result = await entry.start_reconfigure_flow(hass)
+
+    with patch(VALIDATE, AsyncMock()) as validate:
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {**ENDPOINT, CONF_UNIT_ID: 1}
+        )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    validate.assert_not_awaited()
+    assert entry.data[CONF_CONNECTION] == "legacy:heating"
+
+
+@pytest.mark.usefixtures("enable_custom_integrations")
+async def test_reconfigure_shows_connection_error(hass: HomeAssistant) -> None:
+    """A failed validation keeps the entry unchanged and shows the form again."""
+    entry = _legacy_entry(hass)
+    result = await entry.start_reconfigure_flow(hass)
+
+    with patch(VALIDATE, AsyncMock(side_effect=TimeoutError)):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {**ENDPOINT, CONF_UNIT_ID: 1}
         )
     assert result["type"] is FlowResultType.FORM
-    assert result["errors"] == {"base": "invalid_access_mode"}
-    validate.assert_not_awaited()
+    assert result["errors"] == {"base": "cannot_connect"}
+    assert entry.data[CONF_CONNECTION] == "legacy:heating"
 
 
 async def _change_access_mode(
@@ -211,8 +293,8 @@ async def _change_access_mode(
     entry = MockConfigEntry(
         domain=DOMAIN,
         title="Vaillant Modbus Gateway",
-        unique_id="bus-entry:1",
-        data={CONF_CONNECTION: "bus-entry", CONF_UNIT_ID: 1},
+        unique_id="192.0.2.10:502:1",
+        data={**ENDPOINT, CONF_UNIT_ID: 1},
         options=options,
     )
     entry.add_to_hass(hass)
@@ -245,8 +327,8 @@ async def test_options_enable_single_heating_circuit(hass: HomeAssistant) -> Non
     entry = MockConfigEntry(
         domain=DOMAIN,
         title="Vaillant Modbus Gateway",
-        unique_id="bus-entry:1",
-        data={CONF_CONNECTION: "bus-entry", CONF_UNIT_ID: 1},
+        unique_id="192.0.2.10:502:1",
+        data={**ENDPOINT, CONF_UNIT_ID: 1},
         options={
             CONF_SCAN_INTERVAL: 30,
             CONF_ACCESS_MODE: ACCESS_MODE_READ_ONLY,

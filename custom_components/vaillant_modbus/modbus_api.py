@@ -1,22 +1,37 @@
-"""Use Home Assistant-owned shared Modbus connections without opening a link.
+"""Use Home Assistant-owned shared Modbus connections.
 
-The documented device API is ``modbus_connection``. Core versions from the
-2026.7 transition can still expose only the existing YAML ``modbus`` hubs.
-Both paths below borrow Home Assistant's connection and never construct,
-configure, close, or reconnect a transport.
+New entries hold a unit on Home Assistant's shared connection through
+``modbus.async_get_unit``: the entry names the TCP endpoint, and Home Assistant
+creates, shares, reconnects, and closes the transport. Entries created on a
+YAML ``modbus`` hub keep borrowing that hub until they are reconfigured, because
+Home Assistant removes ``modbus.get_hub`` in 2027.10. This module never
+constructs, configures, closes, or reconnects a transport itself.
 """
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
-from importlib import import_module
+from collections.abc import AsyncIterator, Callable, Mapping
+from contextlib import asynccontextmanager
 from time import monotonic
 from typing import Any, Protocol
 
-from homeassistant.core import HomeAssistant
+from homeassistant.components.modbus import (
+    async_get_temporary_unit,
+    async_get_unit,
+    get_hub,
+)
+from homeassistant.components.modbus.const import (
+    CALL_TYPE_REGISTER_HOLDING,
+    CALL_TYPE_WRITE_REGISTER,
+)
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import CONF_HOST, CONF_PORT
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ConfigEntryError
+from modbus_connection import ModbusTcpParams
 
-from .const import MODBUS_CONNECTION_DOMAIN
+from .const import CONF_CONNECTION, DOMAIN
 
 LEGACY_PREFIX = "legacy:"
 
@@ -58,13 +73,12 @@ class LegacyModbusUnit:
 
     async def read_holding_registers(self, address: int, count: int) -> list[int]:
         """Read through the existing serialized Home Assistant hub."""
-        modbus_const = import_module("homeassistant.components.modbus.const")
         await self._wait_for_spacing()
         result = await self._hub.async_pb_call(
             self._unit_id,
             address,
             count,
-            modbus_const.CALL_TYPE_REGISTER_HOLDING,
+            CALL_TYPE_REGISTER_HOLDING,
         )
         if result is None or not hasattr(result, "registers"):
             raise ConnectionError(
@@ -74,13 +88,12 @@ class LegacyModbusUnit:
 
     async def write_register(self, address: int, value: int) -> None:
         """Write one holding register via function 0x06 on the existing hub."""
-        modbus_const = import_module("homeassistant.components.modbus.const")
         await self._wait_for_spacing()
         result = await self._hub.async_pb_call(
             self._unit_id,
             address,
             value,
-            modbus_const.CALL_TYPE_WRITE_REGISTER,
+            CALL_TYPE_WRITE_REGISTER,
         )
         if result is None:
             raise ConnectionError(
@@ -125,41 +138,44 @@ class ModernModbusUnit:
         return self._unit.on_connection_lost(callback)
 
 
+def tcp_params(host: str, port: int) -> ModbusTcpParams:
+    """Return normalized Modbus TCP parameters for a gateway endpoint."""
+    return ModbusTcpParams(host=host.strip(), port=int(port))
+
+
+def is_legacy_entry(data: Mapping[str, Any]) -> bool:
+    """Return whether entry data still borrows a YAML ``modbus`` hub."""
+    return CONF_HOST not in data and str(data.get(CONF_CONNECTION, "")).startswith(
+        LEGACY_PREFIX
+    )
+
+
+@callback
 def async_get_unit_handle(
-    hass: HomeAssistant, connection_identifier: str, unit_id: int
+    hass: HomeAssistant, entry: ConfigEntry, unit_id: int
 ) -> ModbusUnitHandle:
-    """Borrow a modern unit or adapt an existing legacy Home Assistant hub."""
-    if connection_identifier.startswith(LEGACY_PREFIX):
-        hub_name = connection_identifier.removeprefix(LEGACY_PREFIX)
-        modbus = import_module("homeassistant.components.modbus")
-        return LegacyModbusUnit(modbus.get_hub(hass, hub_name), unit_id)
+    """Hold a unit on the shared connection, or adapt a legacy YAML hub.
 
-    component = import_module("homeassistant.components.modbus_connection")
-    return ModernModbusUnit(
-        component.async_get_unit(hass, connection_identifier, unit_id)
+    The shared connection is released automatically when the entry unloads.
+    """
+    data = entry.data
+    if CONF_HOST in data:
+        params = tcp_params(str(data[CONF_HOST]), int(data[CONF_PORT]))
+        return ModernModbusUnit(async_get_unit(hass, entry, params, unit_id))
+    if is_legacy_entry(data):
+        hub_name = str(data[CONF_CONNECTION]).removeprefix(LEGACY_PREFIX)
+        return LegacyModbusUnit(get_hub(hass, hub_name), unit_id)
+    # Entries made for the never-shipped ``modbus_connection`` integration name
+    # no endpoint, so only the user can supply one.
+    raise ConfigEntryError(
+        translation_domain=DOMAIN, translation_key="reconfigure_required"
     )
 
 
-def connection_options(hass: HomeAssistant) -> list[dict[str, str]]:
-    """Return enabled modern entries and loaded legacy hubs for selection."""
-    options = [
-        {"value": entry.entry_id, "label": entry.title or entry.entry_id}
-        for entry in sorted(
-            hass.config_entries.async_entries(MODBUS_CONNECTION_DOMAIN),
-            key=lambda item: item.title.casefold(),
-        )
-        if entry.disabled_by is None
-    ]
-    try:
-        modbus_mod = import_module("homeassistant.components.modbus.modbus")
-        hubs = hass.data.get(modbus_mod.DATA_MODBUS_HUBS, {})
-    except ImportError, AttributeError:
-        hubs = {}
-    options.extend(
-        {
-            "value": f"{LEGACY_PREFIX}{name}",
-            "label": f"{name} (Home Assistant Modbus)",
-        }
-        for name in sorted(hubs)
-    )
-    return options
+@asynccontextmanager
+async def async_temporary_unit_handle(
+    hass: HomeAssistant, params: ModbusTcpParams, unit_id: int
+) -> AsyncIterator[ModbusUnitHandle]:
+    """Hold a unit on the shared connection for the duration of a config flow."""
+    async with async_get_temporary_unit(hass, params, unit_id) as unit:
+        yield ModernModbusUnit(unit)

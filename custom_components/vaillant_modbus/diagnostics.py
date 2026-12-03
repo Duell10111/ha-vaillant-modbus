@@ -8,14 +8,13 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 
 from .const import (
-    CONF_CONNECTION,
     CONF_UNIT_ID,
     DEFAULT_HEATING_CIRCUIT_ENABLED,
     HEATING_CIRCUIT_OPTIONS,
     VERSION,
 )
 from .coordinator import VaillantConfigEntry
-from .modbus_api import LEGACY_PREFIX
+from .modbus_api import is_legacy_entry
 
 
 async def async_get_config_entry_diagnostics(
@@ -24,11 +23,10 @@ async def async_get_config_entry_diagnostics(
     """Return safe diagnostics without transport addresses or credentials."""
     coordinator = entry.runtime_data
     values = coordinator.data.values
-    connection = str(entry.data[CONF_CONNECTION])
     connection_kind = (
         "home_assistant_modbus_hub"
-        if connection.startswith(LEGACY_PREFIX)
-        else "modbus_connection"
+        if is_legacy_entry(entry.data)
+        else "home_assistant_modbus_tcp"
     )
     return {
         "integration_version": VERSION,

@@ -9,7 +9,7 @@ dependencies = []
 
 [project.optional-dependencies]
 dev = [
-  "homeassistant>=2026.8.0",
+  "homeassistant>=2026.9.0",
   "modbus-connection[tmodbus]>=4.10",
   "pytest>=8.3",
   "pytest-asyncio>=0.25",

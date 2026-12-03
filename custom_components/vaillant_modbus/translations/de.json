@@ -4,18 +4,49 @@
     "step": {
       "user": {
         "title": "Vaillant Modbus Gateway verbinden",
-        "description": "Wähle eine bereits von Home Assistant verwaltete Modbus-Verbindung. Zur Prüfung werden die Gateway-Register 3000-3005 gelesen.",
-        "data": {"connection": "Modbus-Verbindung", "unit_id": "Unit ID", "access_mode": "Zugriffsmodus", "heating_circuit_2": "Heizkreis 2", "heating_circuit_3": "Heizkreis 3"},
-        "data_description": {"access_mode": "Nur Lesen schreibt niemals in die Heizung. Lesen und Schreiben erlaubt Änderungen aus Home Assistant.", "heating_circuit_2": "Heizkreis 2 und 3 sind standardmäßig aus. Sie setzen eine VR71-Erweiterung voraus und werden erst abgefragt, wenn sie hier aktiviert sind.", "heating_circuit_3": "Heizkreis 2 und 3 sind standardmäßig aus. Sie setzen eine VR71-Erweiterung voraus und werden erst abgefragt, wenn sie hier aktiviert sind."}
+        "description": "Gib die Netzwerkadresse des Gateways ein. Home Assistant öffnet und teilt die Modbus-TCP-Verbindung. Zur Prüfung werden die Gateway-Register 3000-3005 gelesen.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "unit_id": "Unit ID",
+          "access_mode": "Zugriffsmodus",
+          "heating_circuit_2": "Heizkreis 2",
+          "heating_circuit_3": "Heizkreis 3"
+        },
+        "data_description": {
+          "host": "Hostname oder IP-Adresse des Gateways eBUS/Modbus SV2.",
+          "port": "Modbus-TCP-Port des Gateways, meist 502.",
+          "access_mode": "Nur Lesen schreibt niemals in die Heizung. Lesen und Schreiben erlaubt Änderungen aus Home Assistant.",
+          "heating_circuit_2": "Heizkreis 2 und 3 sind standardmäßig aus. Sie setzen eine VR71-Erweiterung voraus und werden erst abgefragt, wenn sie hier aktiviert sind.",
+          "heating_circuit_3": "Heizkreis 2 und 3 sind standardmäßig aus. Sie setzen eine VR71-Erweiterung voraus und werden erst abgefragt, wenn sie hier aktiviert sind."
+        }
+      },
+      "reconfigure": {
+        "title": "Vaillant Modbus Gateway neu konfigurieren",
+        "description": "Ändere die Adresse des Gateways. Einträge auf einem YAML-Modbus-Hub wechseln hier auf die geteilte Modbus-TCP-Verbindung. Zur Prüfung werden die Gateway-Register 3000-3005 gelesen.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "unit_id": "Unit ID"
+        },
+        "data_description": {
+          "host": "Hostname oder IP-Adresse des Gateways eBUS/Modbus SV2.",
+          "port": "Modbus-TCP-Port des Gateways, meist 502."
+        }
       }
     },
     "error": {
       "cannot_connect": "Die Gateway-Register 3000-3005 konnten nicht gelesen werden.",
+      "invalid_host": "Gib einen Hostnamen oder eine IP-Adresse ohne Leerzeichen ein.",
+      "invalid_port": "Der Port muss zwischen 1 und 65535 liegen.",
       "invalid_unit_id": "Die Unit ID muss zwischen 1 und 247 liegen.",
       "invalid_access_mode": "Wähle entweder Nur lesen oder Lesen und schreiben.",
       "unknown": "Unerwarteter Fehler"
     },
-    "abort": {"already_configured": "Diese Modbus-Verbindung und Unit ID sind bereits konfiguriert."}
+    "abort": {
+      "already_configured": "Diese Gateway-Adresse und Unit ID sind bereits konfiguriert.",
+      "reconfigure_successful": "Das Gateway wurde erfolgreich neu konfiguriert."
+    }
   },
   "options": {
     "step": {
@@ -35,7 +66,14 @@
     }
   },
   "exceptions": {
-    "read_only_mode": {"message": "{key} wurde nicht geschrieben: Die Integration läuft im Nur-Lesen-Modus. Ändere den Zugriffsmodus in den Optionen der Integration, um Schreiben zu erlauben."}
+    "read_only_mode": {"message": "{key} wurde nicht geschrieben: Die Integration läuft im Nur-Lesen-Modus. Ändere den Zugriffsmodus in den Optionen der Integration, um Schreiben zu erlauben."},
+    "reconfigure_required": {"message": "Dieser Eintrag hat keine Gateway-Adresse. Konfiguriere die Integration neu und gib Host und Port des Gateways ein."}
+  },
+  "issues": {
+    "legacy_modbus_hub": {
+      "title": "{title} nutzt einen veralteten YAML-Modbus-Hub",
+      "description": "{title} liest das Gateway noch über einen YAML-`modbus`-Hub. Home Assistant entfernt diesen Zugriffsweg in 2027.10. Öffne die Integration, wähle **Neu konfigurieren** und gib Host und Port des Gateways ein. Entferne danach den YAML-Hub, falls ihn nichts anderes nutzt, damit das Gateway nicht doppelt verbunden ist."
+    }
   },
   "device": {
     "system": {"name": "Vaillant System"},

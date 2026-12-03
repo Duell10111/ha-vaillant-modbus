@@ -13,10 +13,15 @@ from custom_components.vaillant_modbus.const import (
     CONF_UNIT_ID,
     DOMAIN,
 )
+from custom_components.vaillant_modbus.diagnostics import (
+    async_get_config_entry_diagnostics,
+)
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from .test_coordinator import MockUnit, _active_responses, _vr71_responses
@@ -28,8 +33,8 @@ async def test_setup_and_unload_entry(hass: HomeAssistant) -> None:
     entry = MockConfigEntry(
         domain=DOMAIN,
         title="Vaillant Modbus Gateway",
-        unique_id="bus-entry:1",
-        data={CONF_CONNECTION: "bus-entry", CONF_UNIT_ID: 1},
+        unique_id="192.0.2.10:502:1",
+        data={CONF_HOST: "192.0.2.10", CONF_PORT: 502, CONF_UNIT_ID: 1},
     )
     entry.add_to_hass(hass)
     unit = MockUnit(_active_responses())
@@ -55,8 +60,8 @@ async def test_existing_entry_keeps_write_access(hass: HomeAssistant) -> None:
     entry = MockConfigEntry(
         domain=DOMAIN,
         title="Vaillant Modbus Gateway",
-        unique_id="bus-entry:1",
-        data={CONF_CONNECTION: "bus-entry", CONF_UNIT_ID: 1},
+        unique_id="192.0.2.10:502:1",
+        data={CONF_HOST: "192.0.2.10", CONF_PORT: 502, CONF_UNIT_ID: 1},
     )
     entry.add_to_hass(hass)
     unit = MockUnit(_active_responses())
@@ -97,8 +102,8 @@ async def test_disabling_a_circuit_cleans_up_its_registry_entries(
     entry = MockConfigEntry(
         domain=DOMAIN,
         title="Vaillant Modbus Gateway",
-        unique_id="bus-entry:1",
-        data={CONF_CONNECTION: "bus-entry", CONF_UNIT_ID: 1},
+        unique_id="192.0.2.10:502:1",
+        data={CONF_HOST: "192.0.2.10", CONF_PORT: 502, CONF_UNIT_ID: 1},
         options={CONF_HEATING_CIRCUIT_2: True, CONF_HEATING_CIRCUIT_3: True},
     )
     entry.add_to_hass(hass)
@@ -163,8 +168,8 @@ async def test_component_devices_link_to_gateway_by_device_id(
     entry = MockConfigEntry(
         domain=DOMAIN,
         title="Vaillant Modbus Gateway",
-        unique_id="bus-entry:1",
-        data={CONF_CONNECTION: "bus-entry", CONF_UNIT_ID: 1},
+        unique_id="192.0.2.10:502:1",
+        data={CONF_HOST: "192.0.2.10", CONF_PORT: 502, CONF_UNIT_ID: 1},
     )
     entry.add_to_hass(hass)
     device_registry = dr.async_get(hass)
@@ -189,5 +194,95 @@ async def test_component_devices_link_to_gateway_by_device_id(
     assert hot_water is not None
     assert hot_water.via_device_id == gateway.id
 
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+@pytest.mark.usefixtures("enable_custom_integrations")
+async def test_legacy_hub_entry_raises_repair_issue(hass: HomeAssistant) -> None:
+    """An entry on a YAML hub warns before Home Assistant removes the hub API."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Vaillant Modbus Gateway",
+        unique_id="legacy:heating:1",
+        data={CONF_CONNECTION: "legacy:heating", CONF_UNIT_ID: 1},
+    )
+    entry.add_to_hass(hass)
+    issue_registry = ir.async_get(hass)
+    issue_id = f"legacy_modbus_hub_{entry.entry_id}"
+
+    with patch(
+        "custom_components.vaillant_modbus.async_get_unit_handle",
+        return_value=MockUnit(_active_responses()),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+    issue = issue_registry.async_get_issue(DOMAIN, issue_id)
+    assert issue is not None
+    assert issue.breaks_in_ha_version == "2027.10.0"
+    assert issue.translation_key == "legacy_modbus_hub"
+
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert issue_registry.async_get_issue(DOMAIN, issue_id) is None
+
+
+@pytest.mark.usefixtures("enable_custom_integrations")
+async def test_tcp_entry_clears_repair_issue(hass: HomeAssistant) -> None:
+    """A reconfigured entry drops the legacy hub warning."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Vaillant Modbus Gateway",
+        unique_id="192.0.2.10:502:1",
+        data={CONF_HOST: "192.0.2.10", CONF_PORT: 502, CONF_UNIT_ID: 1},
+    )
+    entry.add_to_hass(hass)
+    issue_id = f"legacy_modbus_hub_{entry.entry_id}"
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        issue_id,
+        is_fixable=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key="legacy_modbus_hub",
+    )
+
+    with patch(
+        "custom_components.vaillant_modbus.async_get_unit_handle",
+        return_value=MockUnit(_active_responses()),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+@pytest.mark.usefixtures("enable_custom_integrations")
+async def test_diagnostics_redact_the_endpoint(hass: HomeAssistant) -> None:
+    """Diagnostics name the connection kind but never the address."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Vaillant Modbus Gateway",
+        unique_id="192.0.2.10:502:1",
+        data={CONF_HOST: "192.0.2.10", CONF_PORT: 5020, CONF_UNIT_ID: 1},
+    )
+    entry.add_to_hass(hass)
+    with patch(
+        "custom_components.vaillant_modbus.async_get_unit_handle",
+        return_value=MockUnit(_active_responses()),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+    result = await async_get_config_entry_diagnostics(hass, entry)
+    assert result["connection"] == {
+        "kind": "home_assistant_modbus_tcp",
+        "identifier": "**REDACTED**",
+    }
+    assert "192.0.2.10" not in repr(result)
+    assert "5020" not in repr(result)
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()

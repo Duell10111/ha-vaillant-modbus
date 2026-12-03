@@ -3,7 +3,7 @@
 ## Environment
 
 Create a virtual environment with the Python version required by the target
-Home Assistant release (Python 3.14.2 or newer for Home Assistant 2026.8+),
+Home Assistant release (Python 3.14.2 or newer for Home Assistant 2026.9+),
 then install the development extras:
 
 ```bash
@@ -31,9 +31,9 @@ ln -s "$PWD/custom_components/vaillant_modbus" \
   /path/to/home-assistant-config/custom_components/vaillant_modbus
 ```
 
-Do not commit the symlink. Configure the shared Modbus connection, restart Home
-Assistant, add the integration through the UI, and check the log for imports,
-setup, and coordinator errors.
+Do not commit the symlink. Restart Home Assistant, add the integration through
+the UI with the gateway's host and port, and check the log for imports, setup,
+and coordinator errors.
 
 For live hardware verification:
 

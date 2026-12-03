@@ -39,6 +39,9 @@ HEATING_CIRCUIT_OPTIONS: Final = MappingProxyType(
 )
 
 DEFAULT_UNIT_ID: Final = 1
+DEFAULT_PORT: Final = 502
+MIN_PORT: Final = 1
+MAX_PORT: Final = 65535
 DEFAULT_SCAN_INTERVAL: Final = 10
 MIN_SCAN_INTERVAL: Final = 1
 MAX_UNIT_ID: Final = 247
@@ -55,5 +58,3 @@ PLATFORMS: Final = (
     Platform.SENSOR,
     Platform.SWITCH,
 )
-
-MODBUS_CONNECTION_DOMAIN: Final = "modbus_connection"

@@ -5,10 +5,10 @@ from __future__ import annotations
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 
 from .const import (
     CONF_ACCESS_MODE,
-    CONF_CONNECTION,
     CONF_UNIT_ID,
     DOMAIN,
     HEATING_CIRCUIT_OPTIONS,
@@ -19,7 +19,7 @@ from .const import (
     PLATFORMS,
 )
 from .coordinator import VaillantConfigEntry, VaillantCoordinator
-from .modbus_api import async_get_unit_handle
+from .modbus_api import async_get_unit_handle, is_legacy_entry
 from .register import REGISTER_DEFINITIONS
 
 
@@ -84,8 +84,34 @@ def _async_register_gateway_device(
     return device.id
 
 
+def _legacy_hub_issue_id(entry: VaillantConfigEntry) -> str:
+    """Return the repair issue ID warning about one entry's legacy YAML hub."""
+    return f"legacy_modbus_hub_{entry.entry_id}"
+
+
+@callback
+def _async_update_legacy_hub_issue(
+    hass: HomeAssistant, entry: VaillantConfigEntry
+) -> None:
+    """Raise or clear the repair issue for an entry on a legacy YAML hub."""
+    issue_id = _legacy_hub_issue_id(entry)
+    if not is_legacy_entry(entry.data):
+        ir.async_delete_issue(hass, DOMAIN, issue_id)
+        return
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        issue_id,
+        breaks_in_ha_version="2027.10.0",
+        is_fixable=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key="legacy_modbus_hub",
+        translation_placeholders={"title": entry.title},
+    )
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: VaillantConfigEntry) -> bool:
-    """Set up a Vaillant gateway using an existing shared Modbus connection."""
+    """Set up a Vaillant gateway on a Home Assistant-owned Modbus connection."""
     # Entries created before the access mode existed keep writing as before.
     if CONF_ACCESS_MODE not in entry.options:
         hass.config_entries.async_update_entry(
@@ -93,8 +119,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: VaillantConfigEntry) -> 
             options={**entry.options, CONF_ACCESS_MODE: LEGACY_ACCESS_MODE},
         )
 
+    _async_update_legacy_hub_issue(hass, entry)
+
     unit_id = int(entry.data[CONF_UNIT_ID])
-    unit = async_get_unit_handle(hass, str(entry.data[CONF_CONNECTION]), unit_id)
+    unit = async_get_unit_handle(hass, entry, unit_id)
     unit.set_message_spacing(MESSAGE_SPACING_SECONDS)
 
     coordinator = VaillantCoordinator(hass, entry, unit, unit_id)
@@ -116,5 +144,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: VaillantConfigEntry) -> 
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: VaillantConfigEntry) -> bool:
-    """Unload a config entry without closing the shared connection."""
+    """Unload a config entry; Home Assistant releases its shared connection hold."""
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: VaillantConfigEntry) -> None:
+    """Drop the legacy hub repair issue of a removed entry."""
+    ir.async_delete_issue(hass, DOMAIN, _legacy_hub_issue_id(entry))

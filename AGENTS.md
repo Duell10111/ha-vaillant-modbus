@@ -10,7 +10,7 @@ These instructions apply to the entire repository unless a more specific
 This repository contains the `vaillant_modbus` Home Assistant custom
 integration for the Vaillant Gateway eBUS/Modbus SV2. Production integration
 code lives in `custom_components/vaillant_modbus/`, and tests live in `tests/`.
-The supported runtime is Python 3.14.2 or newer and Home Assistant 2026.8
+The supported runtime is Python 3.14.2 or newer and Home Assistant 2026.9
 or newer.
 
 `vpn_container/` provides the VPN path used to reach the remote Modbus TCP
@@ -46,9 +46,13 @@ merely to understand the repository.
 
 ## Home Assistant architecture
 
-- The integration must borrow a Home Assistant-owned Modbus connection through
-  `modbus_api.py`. It must never create, reconnect, or close an independent TCP,
-  UDP, or serial transport.
+- The integration must use a Home Assistant-owned Modbus connection through
+  `modbus_api.py`: new entries hold a unit with `modbus.async_get_unit` (config
+  flows use `modbus.async_get_temporary_unit`), naming only the endpoint, while
+  Home Assistant creates, shares, reconnects, and closes the transport. Entries
+  on a YAML hub keep borrowing it via `modbus.get_hub` until Home Assistant
+  2027.10. The integration must never create, reconnect, or close an
+  independent TCP, UDP, or serial transport itself.
 - Keep I/O centralized in `VaillantCoordinator`; entities should expose
   coordinator state and delegate writes rather than communicate with Modbus
   directly.
