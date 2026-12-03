@@ -8,21 +8,36 @@ services:
       - VPN_SERVICE_PROVIDER=custom
       - OPENVPN_CUSTOM_CONFIG=/gluetun/custom.conf
       - TZ=Europe/Berlin
-      - PUBLICIP_GET_PERIOD=0
+      # The tunnel only reaches the gateway and has no Internet access. Disable
+      # features that try to reach the Internet on startup and only log errors
+      # (public IP lookup, version check, DNS block lists).
+      - PUBLICIP_ENABLED=off
+      - VERSION_INFORMATION=off
+      - BLOCK_MALICIOUS=off
       - PUBLICIP_HTTP_PROXY=
-      - FIREWALL_DEBUG=on
       - FIREWALL_INPUT_PORTS=5020
       - FIREWALL_OUTBOUND_SUBNETS=192.168.0.0/24
+      # Nothing in this namespace needs name resolution (the forwarder dials an
+      # IP address). With the built-in DNS server off, Gluetun requires a plain
+      # upstream on port 53.
+      - DNS_SERVER=off
       - DNS_UPSTREAM_RESOLVER_TYPE=plain
       - DNS_UPSTREAM_PLAIN_ADDRESSES=192.168.0.1:53
       - HEALTH_RESTART_VPN=off
+      # Check the gateway through the tunnel instead of cloudflare.com and
+      # github.com, which are unreachable here and fail every minute. A target
+      # port other than 443 is a plain TCP connect without TLS.
+      - HEALTH_TARGET_ADDRESSES=10.3.0.1:5020
+      - HEALTH_ICMP_TARGET_IPS=10.3.0.1
     volumes:
-      - ./modbus.ovpn:/gluetun/custom.conf
-      - ./ca.crt:/etc/openvpn/ca.crt
-      - ./client1.crt:/etc/openvpn/client1.crt
-      - ./client1.key:/etc/openvpn/client1.key
+      - ./modbus.ovpn:/gluetun/custom.conf:ro
+      - ./ca.crt:/etc/openvpn/ca.crt:ro
+      - ./client1.crt:/etc/openvpn/client1.crt:ro
+      # OpenVPN warns unless this file is mode 600 on the host.
+      - ./client1.key:/etc/openvpn/client1.key:ro
     ports:
       - "5020:5020/tcp"
+    restart: unless-stopped
 
   modbus-forwarder:
     image: alpine
@@ -35,4 +50,22 @@ services:
       gluetun:
         condition: service_started
         restart: true
+    restart: unless-stopped
+
+  # Optional local NTP server for the gateway, off by default. Start it with
+  # `docker compose --profile ntp up -d` and enter this host's LAN address as
+  # the NTP server in the gateway web UI. See README.md, "Gateway clock".
+  ntp:
+    image: cturra/ntp
+    profiles: ["ntp"]
+    environment:
+      - NTP_SERVERS=ptbtime1.ptb.de,ptbtime2.ptb.de,de.pool.ntp.org
+      - TZ=Europe/Berlin
+    ports:
+      - "123:123/udp"
+    read_only: true
+    tmpfs:
+      - /etc/chrony:rw,mode=1750
+      - /run/chrony:rw,mode=1750
+      - /var/lib/chrony:rw,mode=1750
     restart: unless-stopped
