@@ -23,7 +23,7 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.data_entry_flow import _BaseFlowManagerView
 from modbus_connection import ModbusTcpParams
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from .test_coordinator import MockUnit, _active_responses
 
@@ -52,7 +52,6 @@ async def _start_user_flow(
     return result
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_user_form_schema_serializes(hass: HomeAssistant) -> None:
     """The setup form must be serializable for the frontend."""
     result = await hass.config_entries.flow.async_init(
@@ -64,7 +63,6 @@ async def test_user_form_schema_serializes(hass: HomeAssistant) -> None:
     assert names[:3] == [CONF_HOST, CONF_PORT, CONF_UNIT_ID]
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_successful_setup(hass: HomeAssistant) -> None:
     """Validate gateway registers and store the normalized TCP endpoint."""
     with patch(VALIDATE, AsyncMock(return_value="1.20.0")) as validate:
@@ -83,7 +81,6 @@ async def test_successful_setup(hass: HomeAssistant) -> None:
     assert validate.await_args.args[1] == ModbusTcpParams(host="gateway.lan", port=5020)
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_validation_uses_a_temporary_shared_unit(hass: HomeAssistant) -> None:
     """The config flow borrows a temporary unit and reads registers 3000-3005."""
     unit = MockUnit(_active_responses())
@@ -108,7 +105,6 @@ async def test_validation_uses_a_temporary_shared_unit(hass: HomeAssistant) -> N
 @pytest.mark.parametrize(
     "error", [TimeoutError, ConnectionError("down"), HomeAssistantError("in use")]
 )
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_connection_not_reachable(
     hass: HomeAssistant, error: BaseException | type[BaseException]
 ) -> None:
@@ -133,7 +129,6 @@ async def test_connection_not_reachable(
         ),
     ],
 )
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_invalid_input_is_rejected_before_traffic(
     hass: HomeAssistant, user_input: dict[str, object], error: str
 ) -> None:
@@ -145,7 +140,6 @@ async def test_invalid_input_is_rejected_before_traffic(
     validate.assert_not_awaited()
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_duplicate_entry(hass: HomeAssistant) -> None:
     """Prevent duplicate endpoint and Unit ID pairs."""
     MockConfigEntry(
@@ -160,7 +154,6 @@ async def test_duplicate_entry(hass: HomeAssistant) -> None:
     validate.assert_not_awaited()
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_setup_defaults_to_read_only(hass: HomeAssistant) -> None:
     """A new entry never writes until the user opts in."""
     with patch(VALIDATE, AsyncMock(return_value="1.20.0")):
@@ -173,7 +166,6 @@ async def test_setup_defaults_to_read_only(hass: HomeAssistant) -> None:
     }
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_setup_with_write_access(hass: HomeAssistant) -> None:
     """The chosen access mode is stored as an option, not as entry data."""
     with patch(VALIDATE, AsyncMock(return_value="1.20.0")):
@@ -190,7 +182,6 @@ async def test_setup_with_write_access(hass: HomeAssistant) -> None:
     assert CONF_ACCESS_MODE not in result["data"]
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_setup_can_enable_one_heating_circuit(hass: HomeAssistant) -> None:
     """Optional circuits are opt-in and can be enabled one at a time."""
     with patch(VALIDATE, AsyncMock(return_value="1.20.0")):
@@ -215,7 +206,6 @@ def _legacy_entry(hass: HomeAssistant) -> MockConfigEntry:
     return entry
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_reconfigure_moves_legacy_entry_to_tcp(hass: HomeAssistant) -> None:
     """Reconfiguring replaces the hub reference with the TCP endpoint."""
     entry = _legacy_entry(hass)
@@ -248,7 +238,6 @@ async def test_reconfigure_moves_legacy_entry_to_tcp(hass: HomeAssistant) -> Non
     assert entry.options[CONF_ACCESS_MODE] == ACCESS_MODE_READ_ONLY
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_reconfigure_rejects_endpoint_of_another_entry(
     hass: HomeAssistant,
 ) -> None:
@@ -271,7 +260,6 @@ async def test_reconfigure_rejects_endpoint_of_another_entry(
     assert entry.data[CONF_CONNECTION] == "legacy:heating"
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_reconfigure_shows_connection_error(hass: HomeAssistant) -> None:
     """A failed validation keeps the entry unchanged and shows the form again."""
     entry = _legacy_entry(hass)
@@ -321,7 +309,6 @@ async def _change_access_mode(
     return entry
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_options_enable_single_heating_circuit(hass: HomeAssistant) -> None:
     """Enabling circuit 3 alone must leave circuit 2 and the other options alone."""
     entry = MockConfigEntry(
@@ -367,7 +354,6 @@ async def test_options_enable_single_heating_circuit(hass: HomeAssistant) -> Non
     assert hass.states.get("select.vaillant_heating_circuit_2_mode") is None
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_options_switch_to_read_only_keeps_scan_interval(
     hass: HomeAssistant,
 ) -> None:
@@ -382,7 +368,6 @@ async def test_options_switch_to_read_only_keeps_scan_interval(
     assert entry.runtime_data.read_only is True
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_options_switch_back_to_read_write(hass: HomeAssistant) -> None:
     """The way back to writing is a single options change."""
     entry = await _change_access_mode(

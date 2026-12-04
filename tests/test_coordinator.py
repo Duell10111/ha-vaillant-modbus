@@ -20,7 +20,7 @@ from custom_components.vaillant_modbus.register import REGISTER_BY_KEY
 from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 
 class MockUnit:
@@ -79,7 +79,6 @@ def _active_responses() -> dict[int, list[int]]:
     }
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_successful_poll(hass: HomeAssistant) -> None:
     """Poll pooled blocks and decode coherent values."""
     unit = MockUnit(_active_responses())
@@ -95,7 +94,6 @@ async def test_successful_poll(hass: HomeAssistant) -> None:
     assert all(count <= 16 for _, count in unit.calls)
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_timeout_on_required_gateway(hass: HomeAssistant) -> None:
     """A gateway timeout fails the coordinator update."""
     coordinator = VaillantCoordinator(hass, _entry(hass), MockUnit(failing={3000}), 1)
@@ -104,7 +102,6 @@ async def test_timeout_on_required_gateway(hass: HomeAssistant) -> None:
     assert "Unable to read Vaillant gateway" in str(coordinator.last_exception)
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_partial_optional_block_failure(hass: HomeAssistant) -> None:
     """One optional block is recorded without failing the whole update."""
     unit = MockUnit(_active_responses(), failing={500})
@@ -115,7 +112,6 @@ async def test_partial_optional_block_failure(hass: HomeAssistant) -> None:
     assert "gateway_version" in coordinator.data.values
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_gateway_offline(hass: HomeAssistant) -> None:
     """An unreachable gateway is distinct from optional component loss."""
     coordinator = VaillantCoordinator(hass, _entry(hass), MockUnit(failing={3000}), 1)
@@ -124,7 +120,6 @@ async def test_gateway_offline(hass: HomeAssistant) -> None:
     assert coordinator.data is None
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_ebus_inactive(hass: HomeAssistant) -> None:
     """eBUS inactivity keeps gateway diagnostics but skips subsystem traffic."""
     unit = MockUnit({3000: [1, 20, 0, 0, 1, 0]})
@@ -136,7 +131,6 @@ async def test_ebus_inactive(hass: HomeAssistant) -> None:
     assert coordinator.data.available_blocks == frozenset({"gateway"})
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_write_rejected_in_read_only_mode(hass: HomeAssistant) -> None:
     """Read-only mode rejects the write before any bus traffic can happen."""
     unit = MockUnit(_active_responses())
@@ -153,7 +147,6 @@ async def test_write_rejected_in_read_only_mode(hass: HomeAssistant) -> None:
     assert unit.writes == []
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_write_allowed_in_read_write_mode(hass: HomeAssistant) -> None:
     """Read-write mode keeps the existing encode-and-write behavior."""
     unit = MockUnit(_active_responses())
@@ -169,7 +162,6 @@ async def test_write_allowed_in_read_write_mode(hass: HomeAssistant) -> None:
     await coordinator.async_shutdown()
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_missing_access_mode_option_writes(hass: HomeAssistant) -> None:
     """An entry without a stored access mode keeps writing as it did before."""
     unit = MockUnit(_active_responses())
@@ -194,7 +186,6 @@ def _vr71_responses() -> dict[int, list[int]]:
     return responses
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_optional_circuits_are_off_by_default(hass: HomeAssistant) -> None:
     """A reported VR71 alone must not poll or expose circuits 2 and 3."""
     unit = MockUnit(_vr71_responses())
@@ -210,7 +201,6 @@ async def test_optional_circuits_are_off_by_default(hass: HomeAssistant) -> None
         assert not coordinator.definition_is_supported(REGISTER_BY_KEY[key])
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_enabled_circuit_is_polled_without_vr71(hass: HomeAssistant) -> None:
     """An enabled circuit is polled even when the gateway reports no VR71."""
     unit = MockUnit(_active_responses() | {150: [1] * 11})
@@ -227,7 +217,6 @@ async def test_enabled_circuit_is_polled_without_vr71(hass: HomeAssistant) -> No
     )
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_circuits_are_gated_independently(hass: HomeAssistant) -> None:
     """Switching off circuit 2 must leave circuit 3 polled and exposed."""
     unit = MockUnit(_vr71_responses())
@@ -248,7 +237,6 @@ async def test_circuits_are_gated_independently(hass: HomeAssistant) -> None:
     assert coordinator.data.values["heating_circuit_3_flow_temperature"] == 35.0
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_disabled_circuit_stays_off_while_ebus_is_down(
     hass: HomeAssistant,
 ) -> None:

@@ -23,7 +23,7 @@ from custom_components.vaillant_modbus.sensor import VaillantSensor
 from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from .test_coordinator import MockUnit, _active_responses
 
@@ -57,7 +57,6 @@ def _coordinator(hass: HomeAssistant) -> VaillantCoordinator:
     return coordinator
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_temperature_sensor(hass: HomeAssistant) -> None:
     """Expose native temperature and metadata."""
     entity = VaillantSensor(_coordinator(hass), REGISTER_BY_KEY["outdoor_temperature"])
@@ -65,7 +64,6 @@ async def test_temperature_sensor(hass: HomeAssistant) -> None:
     assert entity.native_unit_of_measurement == "°C"
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_energy_sensor(hass: HomeAssistant) -> None:
     """Expose total-increasing energy."""
     entity = VaillantSensor(
@@ -75,7 +73,6 @@ async def test_energy_sensor(hass: HomeAssistant) -> None:
     assert entity.state_class == "total_increasing"
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_binary_sensor(hass: HomeAssistant) -> None:
     """Expose boolean status."""
     entity = VaillantBinarySensor(
@@ -84,7 +81,6 @@ async def test_binary_sensor(hass: HomeAssistant) -> None:
     assert entity.is_on is True
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_number_entity(hass: HomeAssistant) -> None:
     """Number delegates its validated write to the central coordinator."""
     coordinator = _coordinator(hass)
@@ -97,7 +93,6 @@ async def test_number_entity(hass: HomeAssistant) -> None:
     coordinator.async_write_value.assert_awaited_once_with(entity.definition, 55.0)
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_select_entity(hass: HomeAssistant) -> None:
     """Select exposes translated option keys and delegates writes."""
     coordinator = _coordinator(hass)
@@ -125,7 +120,6 @@ def _entity_inventory(hass: HomeAssistant) -> dict[str, list[str]]:
     }
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_entity_inventory_is_identical_in_both_modes(
     hass: HomeAssistant,
 ) -> None:
@@ -179,7 +173,6 @@ async def test_entity_inventory_is_identical_in_both_modes(
         ),
     ],
 )
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_service_write_rejected_in_read_only_mode(
     hass: HomeAssistant,
     service_domain: str,

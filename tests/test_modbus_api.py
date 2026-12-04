@@ -23,7 +23,7 @@ from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryError
 from modbus_connection import ModbusTcpParams
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 MODULE = "custom_components.vaillant_modbus.modbus_api"
 

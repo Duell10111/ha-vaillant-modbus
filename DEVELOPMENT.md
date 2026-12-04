@@ -17,9 +17,12 @@ python -m pip install --group dev
 With uv, `uv venv --python 3.14 .venv` followed by
 `uv pip install --group dev` is equivalent.
 
-The Home Assistant version is bounded by `pytest-homeassistant-custom-component`,
-which pins one exact release. The resolver therefore picks the newest Home
-Assistant release that the newest test plugin supports.
+Tests use `pytest-homeassistant`, the test package published from Home
+Assistant core. Each release pins the matching Home Assistant release, so the
+resolver installs both together. The plugin loads automatically, and its `hass`
+fixture enables custom integrations by default. Do not install the deprecated
+`pytest-homeassistant-custom-component` alongside it, because both provide the
+same fixtures.
 
 Pull requests run the same checks in CI (`.github/workflows/ci.yml`), together
 with `hassfest` and the HACS validation.

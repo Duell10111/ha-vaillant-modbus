@@ -2,7 +2,6 @@
 
 from unittest.mock import patch
 
-import pytest
 from custom_components import vaillant_modbus
 from custom_components.vaillant_modbus.const import (
     ACCESS_MODE_READ_WRITE,
@@ -22,12 +21,11 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from .test_coordinator import MockUnit, _active_responses, _vr71_responses
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_setup_and_unload_entry(hass: HomeAssistant) -> None:
     """Load all platforms and cleanly unregister them on unload."""
     entry = MockConfigEntry(
@@ -54,7 +52,6 @@ async def test_setup_and_unload_entry(hass: HomeAssistant) -> None:
     assert entry.state is ConfigEntryState.NOT_LOADED
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_existing_entry_keeps_write_access(hass: HomeAssistant) -> None:
     """An entry without a stored access mode is migrated to read-write once."""
     entry = MockConfigEntry(
@@ -94,7 +91,6 @@ async def test_existing_entry_keeps_write_access(hass: HomeAssistant) -> None:
     await hass.async_block_till_done()
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_disabling_a_circuit_cleans_up_its_registry_entries(
     hass: HomeAssistant,
 ) -> None:
@@ -160,7 +156,6 @@ async def test_disabling_a_circuit_cleans_up_its_registry_entries(
     await hass.async_block_till_done()
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_component_devices_link_to_gateway_by_device_id(
     hass: HomeAssistant,
 ) -> None:
@@ -198,7 +193,6 @@ async def test_component_devices_link_to_gateway_by_device_id(
     await hass.async_block_till_done()
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_legacy_hub_entry_raises_repair_issue(hass: HomeAssistant) -> None:
     """An entry on a YAML hub warns before Home Assistant removes the hub API."""
     entry = MockConfigEntry(
@@ -228,7 +222,6 @@ async def test_legacy_hub_entry_raises_repair_issue(hass: HomeAssistant) -> None
     assert issue_registry.async_get_issue(DOMAIN, issue_id) is None
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_tcp_entry_clears_repair_issue(hass: HomeAssistant) -> None:
     """A reconfigured entry drops the legacy hub warning."""
     entry = MockConfigEntry(
@@ -260,7 +253,6 @@ async def test_tcp_entry_clears_repair_issue(hass: HomeAssistant) -> None:
     await hass.async_block_till_done()
 
 
-@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_diagnostics_redact_the_endpoint(hass: HomeAssistant) -> None:
     """Diagnostics name the connection kind but never the address."""
     entry = MockConfigEntry(
