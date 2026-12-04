@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -19,7 +20,12 @@ from .const import (
     PLATFORMS,
 )
 from .coordinator import VaillantConfigEntry, VaillantCoordinator
-from .modbus_api import async_get_unit_handle, is_legacy_entry
+from .modbus_api import (
+    GatewayKey,
+    async_gateway_key,
+    async_get_unit_handle,
+    is_legacy_entry,
+)
 from .register import REGISTER_DEFINITIONS
 
 
@@ -110,6 +116,58 @@ def _async_update_legacy_hub_issue(
     )
 
 
+DUPLICATE_GATEWAY_ISSUE_PREFIX = "duplicate_gateway_"
+
+
+@callback
+def _async_update_duplicate_gateway_issues(
+    hass: HomeAssistant, removed_entry_id: str | None = None
+) -> None:
+    """Warn about enabled entries that read the same gateway and unit ID.
+
+    Each such entry polls the gateway separately, which multiplies the bus load
+    and creates every entity more than once. This typically happens when a new
+    TCP entry is added next to an older entry on a YAML hub. One issue covers
+    each group of duplicates; issues of resolved groups are removed.
+    """
+    groups: dict[GatewayKey, list[ConfigEntry]] = {}
+    for entry in hass.config_entries.async_entries(
+        DOMAIN, include_ignore=False, include_disabled=False
+    ):
+        if entry.entry_id == removed_entry_id:
+            continue
+        if (key := async_gateway_key(hass, entry.data)) is not None:
+            groups.setdefault(key, []).append(entry)
+
+    wanted: dict[str, str] = {}
+    for entries in groups.values():
+        if len(entries) < 2:
+            continue
+        entries.sort(key=lambda entry: entry.entry_id)
+        issue_id = DUPLICATE_GATEWAY_ISSUE_PREFIX + "_".join(
+            entry.entry_id for entry in entries
+        )
+        wanted[issue_id] = ", ".join(f'"{entry.title}"' for entry in entries)
+
+    for domain, issue_id in list(ir.async_get(hass).issues):
+        if (
+            domain == DOMAIN
+            and issue_id.startswith(DUPLICATE_GATEWAY_ISSUE_PREFIX)
+            and issue_id not in wanted
+        ):
+            ir.async_delete_issue(hass, DOMAIN, issue_id)
+    for issue_id, titles in wanted.items():
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            issue_id,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="duplicate_gateway",
+            translation_placeholders={"entries": titles},
+        )
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: VaillantConfigEntry) -> bool:
     """Set up a Vaillant gateway on a Home Assistant-owned Modbus connection."""
     # Entries created before the access mode existed keep writing as before.
@@ -120,6 +178,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: VaillantConfigEntry) -> 
         )
 
     _async_update_legacy_hub_issue(hass, entry)
+    _async_update_duplicate_gateway_issues(hass)
 
     unit_id = int(entry.data[CONF_UNIT_ID])
     unit = async_get_unit_handle(hass, entry, unit_id)
@@ -145,9 +204,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: VaillantConfigEntry) -> 
 
 async def async_unload_entry(hass: HomeAssistant, entry: VaillantConfigEntry) -> bool:
     """Unload a config entry; Home Assistant releases its shared connection hold."""
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    # A disabled entry no longer polls, so it no longer counts as a duplicate.
+    _async_update_duplicate_gateway_issues(hass)
+    return unloaded
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: VaillantConfigEntry) -> None:
-    """Drop the legacy hub repair issue of a removed entry."""
+    """Drop the repair issues that a removed entry raised or took part in."""
     ir.async_delete_issue(hass, DOMAIN, _legacy_hub_issue_id(entry))
+    _async_update_duplicate_gateway_issues(hass, removed_entry_id=entry.entry_id)

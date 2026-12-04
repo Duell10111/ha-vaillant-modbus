@@ -11,7 +11,7 @@ constructs, configures, closes, or reconnects a transport itself.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Hashable, Mapping
 from contextlib import asynccontextmanager
 from time import monotonic
 from typing import Any, Protocol
@@ -25,15 +25,19 @@ from homeassistant.components.modbus.const import (
     CALL_TYPE_REGISTER_HOLDING,
     CALL_TYPE_WRITE_REGISTER,
 )
+from homeassistant.components.modbus.const import DOMAIN as MODBUS_DOMAIN
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryError
 from modbus_connection import ModbusTcpParams
 
-from .const import CONF_CONNECTION, DOMAIN
+from .const import CONF_CONNECTION, CONF_UNIT_ID, DOMAIN
 
 LEGACY_PREFIX = "legacy:"
+
+type GatewayKey = tuple[Hashable, int]
+"""Modbus endpoint and unit ID that identify one gateway."""
 
 
 class ModbusUnitHandle(Protocol):
@@ -148,6 +152,33 @@ def is_legacy_entry(data: Mapping[str, Any]) -> bool:
     return CONF_HOST not in data and str(data.get(CONF_CONNECTION, "")).startswith(
         LEGACY_PREFIX
     )
+
+
+@callback
+def async_gateway_key(
+    hass: HomeAssistant, data: Mapping[str, Any]
+) -> GatewayKey | None:
+    """Return the endpoint and unit ID an entry reads, or ``None`` if unknown.
+
+    A YAML hub entry takes the endpoint of its hub without the deprecated
+    ``get_hub`` call. Hubs expose ``endpoint`` from Home Assistant 2026.10 on,
+    and Home Assistant stores them under the ``modbus`` domain key. An entry
+    whose endpoint cannot be established returns ``None`` and therefore never
+    counts as a duplicate.
+    """
+    try:
+        unit_id = int(data[CONF_UNIT_ID])
+        if CONF_HOST in data:
+            params = tcp_params(str(data[CONF_HOST]), int(data[CONF_PORT]))
+            return params.endpoint, unit_id
+    except KeyError, TypeError, ValueError:
+        return None
+    if not is_legacy_entry(data):
+        return None
+    hub_name = str(data[CONF_CONNECTION]).removeprefix(LEGACY_PREFIX)
+    hub = hass.data.get(MODBUS_DOMAIN, {}).get(hub_name)
+    endpoint = getattr(hub, "endpoint", None)
+    return None if endpoint is None else (endpoint, unit_id)
 
 
 @callback

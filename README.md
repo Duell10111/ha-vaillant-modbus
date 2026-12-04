@@ -49,6 +49,15 @@ integration, choose **Reconfigure**, and enter the host and port of the
 gateway. Entity IDs, options, and history are kept. Afterwards, remove the YAML
 hub if nothing else uses it, so the gateway is not connected twice.
 
+Do not add a second entry for the same gateway next to a YAML hub entry. The
+setup dialog rejects a gateway and Unit ID that a YAML hub entry already reads.
+If two enabled entries read the same gateway and Unit ID anyway, a repair issue
+names them: each entry polls the gateway separately, which doubles the bus load
+and creates every entity twice. To keep the history of the YAML hub entry,
+delete the other entry first and then reconfigure the YAML hub entry. Both
+checks need Home Assistant 2026.10 or newer, because older releases do not
+report the address of a YAML hub.
+
 ## Local installation
 
 Copy this repository's directory:

@@ -1,5 +1,6 @@
 """End-to-end config-entry setup and unload tests."""
 
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from custom_components import vaillant_modbus
@@ -15,7 +16,8 @@ from custom_components.vaillant_modbus.const import (
 from custom_components.vaillant_modbus.diagnostics import (
     async_get_config_entry_diagnostics,
 )
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.components.modbus.const import DATA_MODBUS_HUBS
+from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
 from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
@@ -277,4 +279,107 @@ async def test_diagnostics_redact_the_endpoint(hass: HomeAssistant) -> None:
     assert "192.0.2.10" not in repr(result)
     assert "5020" not in repr(result)
     assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+def _duplicate_issues(hass: HomeAssistant) -> list[ir.IssueEntry]:
+    """Return the duplicate-gateway repair issues of this integration."""
+    return [
+        issue
+        for (domain, issue_id), issue in ir.async_get(hass).issues.items()
+        if domain == DOMAIN and issue_id.startswith("duplicate_gateway_")
+    ]
+
+
+async def _setup_duplicate_entries(
+    hass: HomeAssistant,
+) -> tuple[MockConfigEntry, MockConfigEntry]:
+    """Load a YAML hub entry and a TCP entry that read the same gateway."""
+    hass.data[DATA_MODBUS_HUBS] = {
+        "heating": SimpleNamespace(endpoint=("tcp", "192.0.2.10", 502))
+    }
+    legacy = MockConfigEntry(
+        domain=DOMAIN,
+        title="Heating (YAML)",
+        unique_id="legacy:heating:1",
+        data={CONF_CONNECTION: "legacy:heating", CONF_UNIT_ID: 1},
+    )
+    tcp = MockConfigEntry(
+        domain=DOMAIN,
+        title="Heating (TCP)",
+        unique_id="192.0.2.10:502:1",
+        data={CONF_HOST: "192.0.2.10", CONF_PORT: 502, CONF_UNIT_ID: 1},
+    )
+    for entry in (legacy, tcp):
+        entry.add_to_hass(hass)
+        with patch(
+            "custom_components.vaillant_modbus.async_get_unit_handle",
+            return_value=MockUnit(_active_responses()),
+        ):
+            assert await hass.config_entries.async_setup(entry.entry_id)
+            await hass.async_block_till_done()
+    return legacy, tcp
+
+
+async def test_duplicate_gateway_raises_one_repair_issue(
+    hass: HomeAssistant,
+) -> None:
+    """Entries that read the same gateway and unit share one warning."""
+    legacy, tcp = await _setup_duplicate_entries(hass)
+
+    issues = _duplicate_issues(hass)
+    assert len(issues) == 1
+    assert issues[0].translation_key == "duplicate_gateway"
+    assert issues[0].severity is ir.IssueSeverity.WARNING
+    assert issues[0].translation_placeholders is not None
+    entries = issues[0].translation_placeholders["entries"]
+    assert '"Heating (YAML)"' in entries
+    assert '"Heating (TCP)"' in entries
+    # The endpoint itself never appears in user-visible text.
+    assert "192.0.2.10" not in entries
+
+    assert await hass.config_entries.async_remove(tcp.entry_id)
+    await hass.async_block_till_done()
+    assert _duplicate_issues(hass) == []
+    assert await hass.config_entries.async_unload(legacy.entry_id)
+    await hass.async_block_till_done()
+
+
+async def test_disabling_a_duplicate_clears_the_repair_issue(
+    hass: HomeAssistant,
+) -> None:
+    """A disabled entry no longer polls and no longer counts as a duplicate."""
+    legacy, tcp = await _setup_duplicate_entries(hass)
+    assert len(_duplicate_issues(hass)) == 1
+
+    assert await hass.config_entries.async_set_disabled_by(
+        legacy.entry_id, ConfigEntryDisabler.USER
+    )
+    await hass.async_block_till_done()
+    assert _duplicate_issues(hass) == []
+    assert await hass.config_entries.async_unload(tcp.entry_id)
+    await hass.async_block_till_done()
+
+
+async def test_other_unit_on_same_gateway_is_not_a_duplicate(
+    hass: HomeAssistant,
+) -> None:
+    """Different unit IDs behind one gateway are separate devices."""
+    for unit_id in (1, 2):
+        entry = MockConfigEntry(
+            domain=DOMAIN,
+            unique_id=f"192.0.2.10:502:{unit_id}",
+            data={CONF_HOST: "192.0.2.10", CONF_PORT: 502, CONF_UNIT_ID: unit_id},
+        )
+        entry.add_to_hass(hass)
+        with patch(
+            "custom_components.vaillant_modbus.async_get_unit_handle",
+            return_value=MockUnit(_active_responses()),
+        ):
+            assert await hass.config_entries.async_setup(entry.entry_id)
+            await hass.async_block_till_done()
+
+    assert _duplicate_issues(hass) == []
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()

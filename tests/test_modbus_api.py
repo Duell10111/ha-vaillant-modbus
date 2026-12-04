@@ -12,12 +12,14 @@ from custom_components.vaillant_modbus.const import (
 from custom_components.vaillant_modbus.modbus_api import (
     LegacyModbusUnit,
     ModernModbusUnit,
+    async_gateway_key,
     async_get_unit_handle,
     is_legacy_entry,
 )
 from homeassistant.components.modbus.const import (
     CALL_TYPE_REGISTER_HOLDING,
     CALL_TYPE_WRITE_REGISTER,
+    DATA_MODBUS_HUBS,
 )
 from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import HomeAssistant
@@ -120,3 +122,44 @@ async def test_modern_unit_normalizes_backend_errors() -> None:
 def test_is_legacy_entry(data: dict[str, object], legacy: bool) -> None:
     """Only hub references count as legacy entries."""
     assert is_legacy_entry(data) is legacy
+
+
+async def test_gateway_key_of_tcp_entry(hass: HomeAssistant) -> None:
+    """A TCP entry is keyed by its normalized endpoint and unit ID."""
+    key = async_gateway_key(
+        hass, {CONF_HOST: " Gateway.Example ", CONF_PORT: 502, CONF_UNIT_ID: 1}
+    )
+    assert key == (("tcp", "gateway.example", 502), 1)
+
+
+async def test_gateway_key_of_legacy_entry_uses_hub_endpoint(
+    hass: HomeAssistant,
+) -> None:
+    """A YAML hub entry takes the hub's endpoint without calling get_hub."""
+    hass.data[DATA_MODBUS_HUBS] = {
+        "heating": SimpleNamespace(endpoint=("tcp", "192.0.2.10", 502))
+    }
+    with patch(f"{MODULE}.get_hub") as get_hub:
+        key = async_gateway_key(
+            hass, {CONF_CONNECTION: "legacy:heating", CONF_UNIT_ID: 2}
+        )
+    assert key == (("tcp", "192.0.2.10", 502), 2)
+    get_hub.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {CONF_CONNECTION: "legacy:missing", CONF_UNIT_ID: 1},
+        {CONF_CONNECTION: "legacy:no_endpoint", CONF_UNIT_ID: 1},
+        {CONF_CONNECTION: "modbus_connection:abc", CONF_UNIT_ID: 1},
+        {CONF_HOST: "192.0.2.10", CONF_PORT: "invalid", CONF_UNIT_ID: 1},
+        {CONF_HOST: "192.0.2.10", CONF_PORT: 502},
+    ],
+)
+async def test_gateway_key_is_unknown(
+    hass: HomeAssistant, data: dict[str, object]
+) -> None:
+    """Entries without an established endpoint never count as duplicates."""
+    hass.data[DATA_MODBUS_HUBS] = {"no_endpoint": SimpleNamespace()}
+    assert async_gateway_key(hass, data) is None

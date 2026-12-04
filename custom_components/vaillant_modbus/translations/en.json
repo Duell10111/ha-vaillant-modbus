@@ -45,6 +45,7 @@
     },
     "abort": {
       "already_configured": "This gateway address and Unit ID are already configured.",
+      "already_configured_yaml_hub": "This gateway and Unit ID are already configured through a YAML Modbus hub. Open that entry and choose **Reconfigure** to move it to this address. Its entities and history are kept.",
       "reconfigure_successful": "The gateway was reconfigured successfully."
     }
   },
@@ -70,6 +71,10 @@
     "reconfigure_required": {"message": "This entry has no gateway address. Reconfigure the integration and enter the host and port of the gateway."}
   },
   "issues": {
+    "duplicate_gateway": {
+      "title": "Several entries read the same Vaillant gateway",
+      "description": "The entries {entries} read the same gateway and Unit ID. Each entry polls the gateway separately, which doubles the bus load and creates every entity twice. Delete the entries you no longer need. To keep the history of an entry on a YAML Modbus hub, delete the other entries first and then move it to the gateway address with **Reconfigure**."
+    },
     "legacy_modbus_hub": {
       "title": "{title} uses a deprecated YAML Modbus hub",
       "description": "{title} still reads the gateway through a YAML `modbus` hub. Home Assistant removes this access path in 2027.10. Open the integration, choose **Reconfigure**, and enter the host and port of the gateway. Afterwards, remove the YAML hub if nothing else uses it, so the gateway is not connected twice."

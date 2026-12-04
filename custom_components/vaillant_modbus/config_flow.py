@@ -8,6 +8,7 @@ from typing import Any, override
 
 import probatio as vol
 from homeassistant.config_entries import (
+    ConfigEntry,
     ConfigFlow,
     ConfigFlowResult,
     OptionsFlowWithReload,
@@ -48,7 +49,12 @@ from .const import (
     SCAN_INTERVAL_OPTIONS,
 )
 from .coordinator import async_validate_gateway
-from .modbus_api import async_temporary_unit_handle, tcp_params
+from .modbus_api import (
+    async_gateway_key,
+    async_temporary_unit_handle,
+    is_legacy_entry,
+    tcp_params,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -200,6 +206,28 @@ def _entry_data(
     }
 
 
+def _duplicate_abort_reason(
+    hass: HomeAssistant,
+    entries: list[ConfigEntry],
+    params: ModbusTcpParams,
+    unit_id: int,
+) -> str | None:
+    """Return why another entry already reads this gateway, if one does.
+
+    This catches entries on a YAML hub that point at the same endpoint, which
+    the endpoint-based unique ID cannot see.
+    """
+    key = (params.endpoint, unit_id)
+    duplicates = [
+        entry for entry in entries if async_gateway_key(hass, entry.data) == key
+    ]
+    if not duplicates:
+        return None
+    if any(is_legacy_entry(entry.data) for entry in duplicates):
+        return "already_configured_yaml_hub"
+    return "already_configured"
+
+
 class VaillantOptionsFlow(OptionsFlowWithReload):
     """Manage polling options and reload the entry after changes."""
 
@@ -281,6 +309,13 @@ class VaillantConfigFlow(ConfigFlow, domain=DOMAIN):
                 params, unit_id = endpoint
                 await self.async_set_unique_id(_unique_id(params, unit_id))
                 self._abort_if_unique_id_configured()
+                if reason := _duplicate_abort_reason(
+                    self.hass,
+                    self._async_current_entries(include_ignore=False),
+                    params,
+                    unit_id,
+                ):
+                    return self.async_abort(reason=reason)
 
                 gateway_version = await _async_try_validate(
                     self.hass, params, unit_id, errors
@@ -317,12 +352,17 @@ class VaillantConfigFlow(ConfigFlow, domain=DOMAIN):
             if endpoint is not None:
                 params, unit_id = endpoint
                 unique_id = _unique_id(params, unit_id)
-                if any(
-                    other.unique_id == unique_id
+                others = [
+                    other
                     for other in self._async_current_entries(include_ignore=False)
                     if other.entry_id != entry.entry_id
-                ):
+                ]
+                if any(other.unique_id == unique_id for other in others):
                     return self.async_abort(reason="already_configured")
+                if reason := _duplicate_abort_reason(
+                    self.hass, others, params, unit_id
+                ):
+                    return self.async_abort(reason=reason)
 
                 gateway_version = await _async_try_validate(
                     self.hass, params, unit_id, errors

@@ -45,6 +45,7 @@
     },
     "abort": {
       "already_configured": "Diese Gateway-Adresse und Unit ID sind bereits konfiguriert.",
+      "already_configured_yaml_hub": "Dieses Gateway und diese Unit ID sind bereits über einen YAML-Modbus-Hub eingerichtet. Öffne diesen Eintrag und wähle **Neu konfigurieren**, um ihn auf diese Adresse umzustellen. Entitäten und Verlauf bleiben erhalten.",
       "reconfigure_successful": "Das Gateway wurde erfolgreich neu konfiguriert."
     }
   },
@@ -70,6 +71,10 @@
     "reconfigure_required": {"message": "Dieser Eintrag hat keine Gateway-Adresse. Konfiguriere die Integration neu und gib Host und Port des Gateways ein."}
   },
   "issues": {
+    "duplicate_gateway": {
+      "title": "Mehrere Einträge lesen dasselbe Vaillant-Gateway",
+      "description": "Die Einträge {entries} lesen dasselbe Gateway und dieselbe Unit ID. Jeder Eintrag fragt das Gateway einzeln ab. Dadurch verdoppelt sich die Last auf dem Bus, und jede Entität gibt es doppelt. Lösche die Einträge, die du nicht mehr brauchst. Um den Verlauf eines Eintrags auf einem YAML-Modbus-Hub zu behalten, lösche zuerst die anderen Einträge und stelle ihn dann mit **Neu konfigurieren** auf die Adresse des Gateways um."
+    },
     "legacy_modbus_hub": {
       "title": "{title} nutzt einen veralteten YAML-Modbus-Hub",
       "description": "{title} liest das Gateway noch über einen YAML-`modbus`-Hub. Home Assistant entfernt diesen Zugriffsweg in 2027.10. Öffne die Integration, wähle **Neu konfigurieren** und gib Host und Port des Gateways ein. Entferne danach den YAML-Hub, falls ihn nichts anderes nutzt, damit das Gateway nicht doppelt verbunden ist."

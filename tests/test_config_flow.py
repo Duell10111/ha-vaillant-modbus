@@ -2,6 +2,7 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -17,6 +18,7 @@ from custom_components.vaillant_modbus.const import (
     DOMAIN,
 )
 from homeassistant import config_entries
+from homeassistant.components.modbus.const import DATA_MODBUS_HUBS
 from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
@@ -378,3 +380,101 @@ async def test_options_switch_back_to_read_write(hass: HomeAssistant) -> None:
     assert entry.options[CONF_ACCESS_MODE] == ACCESS_MODE_READ_WRITE
     assert int(entry.options[CONF_SCAN_INTERVAL]) == 10
     assert entry.runtime_data.read_only is False
+
+
+def _yaml_hub_at(hass: HomeAssistant, host: str, port: int) -> None:
+    """Register the YAML hub of the legacy entry at a TCP endpoint."""
+    hass.data[DATA_MODBUS_HUBS] = {
+        "heating": SimpleNamespace(endpoint=("tcp", host, port))
+    }
+
+
+async def test_user_flow_rejects_gateway_of_yaml_hub_entry(
+    hass: HomeAssistant,
+) -> None:
+    """A new entry cannot duplicate a YAML hub entry on the same gateway."""
+    _legacy_entry(hass)
+    _yaml_hub_at(hass, "192.0.2.10", 502)
+
+    with patch(VALIDATE, AsyncMock()) as validate:
+        result = await _start_user_flow(
+            hass,
+            {
+                CONF_HOST: "192.0.2.10",
+                CONF_PORT: 502,
+                CONF_UNIT_ID: 1,
+                CONF_ACCESS_MODE: ACCESS_MODE_READ_ONLY,
+            },
+        )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured_yaml_hub"
+    validate.assert_not_awaited()
+
+
+async def test_user_flow_allows_other_unit_on_yaml_hub_gateway(
+    hass: HomeAssistant,
+) -> None:
+    """Another unit ID behind the same gateway is not a duplicate."""
+    _legacy_entry(hass)
+    _yaml_hub_at(hass, "192.0.2.10", 502)
+
+    with patch(VALIDATE, AsyncMock(return_value="1.21.0")):
+        result = await _start_user_flow(
+            hass,
+            {
+                CONF_HOST: "192.0.2.10",
+                CONF_PORT: 502,
+                CONF_UNIT_ID: 2,
+                CONF_ACCESS_MODE: ACCESS_MODE_READ_ONLY,
+            },
+        )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+async def test_reconfigure_moves_legacy_entry_onto_its_own_hub_endpoint(
+    hass: HomeAssistant,
+) -> None:
+    """A YAML hub entry may move to the endpoint its own hub uses."""
+    entry = _legacy_entry(hass)
+    _yaml_hub_at(hass, "192.0.2.10", 502)
+    result = await entry.start_reconfigure_flow(hass)
+
+    with (
+        patch(VALIDATE, AsyncMock(return_value="1.21.0")),
+        patch(
+            "custom_components.vaillant_modbus.async_get_unit_handle",
+            return_value=MockUnit(_active_responses()),
+        ),
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {**ENDPOINT, CONF_UNIT_ID: 1}
+        )
+        await hass.async_block_till_done()
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.unique_id == "192.0.2.10:502:1"
+
+
+async def test_reconfigure_rejects_gateway_of_yaml_hub_entry(
+    hass: HomeAssistant,
+) -> None:
+    """A TCP entry cannot be moved onto the gateway of a YAML hub entry."""
+    _legacy_entry(hass)
+    _yaml_hub_at(hass, "192.0.2.10", 502)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="192.0.2.20:502:1",
+        data={CONF_HOST: "192.0.2.20", CONF_PORT: 502, CONF_UNIT_ID: 1},
+    )
+    entry.add_to_hass(hass)
+    result = await entry.start_reconfigure_flow(hass)
+
+    with patch(VALIDATE, AsyncMock()) as validate:
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {**ENDPOINT, CONF_UNIT_ID: 1}
+        )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured_yaml_hub"
+    validate.assert_not_awaited()
+    assert entry.data[CONF_HOST] == "192.0.2.20"
