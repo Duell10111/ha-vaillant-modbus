@@ -4,13 +4,25 @@
 
 Create a virtual environment with the Python version required by the target
 Home Assistant release (Python 3.14.2 or newer for Home Assistant 2026.9+),
-then install the development extras:
+then install the `dev` dependency group from `pyproject.toml`. Dependency groups
+need pip 25.1 or newer; the project itself is not installed as a package:
 
 ```bash
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install '.[dev]'
+python -m pip install --upgrade pip
+python -m pip install --group dev
 ```
+
+With uv, `uv venv --python 3.14 .venv` followed by
+`uv pip install --group dev` is equivalent.
+
+The Home Assistant version is bounded by `pytest-homeassistant-custom-component`,
+which pins one exact release. The resolver therefore picks the newest Home
+Assistant release that the newest test plugin supports.
+
+Pull requests run the same checks in CI (`.github/workflows/ci.yml`), together
+with `hassfest` and the HACS validation.
 
 Run verification:
 
