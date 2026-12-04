@@ -45,7 +45,6 @@ REGISTER_INFO = {
     6: ("Warmwasser Register 6", "raw"),
     7: ("Warmwasser Register 7", "raw"),
     8: ("Warmwasser Register 8", "raw"),
-
     # Heizkreis 1
     100: ("HK1 Soll-Temperatur Vorlauf", "temperature"),
     101: ("HK1 Ist-Temperatur Vorlauf", "temperature"),
@@ -58,7 +57,6 @@ REGISTER_INFO = {
     108: ("HK1 Pumpe", "pump"),
     109: ("HK1 Register 109", "raw"),
     110: ("HK1 Register 110", "raw"),
-
     # Heizkreis 2
     150: ("HK2 Soll-Temperatur Vorlauf", "temperature"),
     151: ("HK2 Ist-Temperatur Vorlauf", "temperature"),
@@ -71,7 +69,6 @@ REGISTER_INFO = {
     158: ("HK2 Pumpe", "pump"),
     159: ("HK2 Register 159", "raw"),
     160: ("HK2 Register 160", "raw"),
-
     # Heizkreis 3
     200: ("HK3 Soll-Temperatur Vorlauf", "temperature"),
     201: ("HK3 Ist-Temperatur Vorlauf", "temperature"),
@@ -84,7 +81,6 @@ REGISTER_INFO = {
     208: ("HK3 Pumpe", "pump"),
     209: ("HK3 Register 209", "raw"),
     210: ("HK3 Register 210", "raw"),
-
     # Waermepumpe
     500: ("WP Temperatur Register 500", "temperature"),
     501: ("WP Temperatur Register 501", "temperature"),
@@ -94,14 +90,12 @@ REGISTER_INFO = {
     505: ("Waermepumpe Register 505", "raw"),
     506: ("WP Temperatur Register 506", "temperature"),
     507: ("Waermepumpe Register 507", "raw"),
-
     # System
     550: ("System Aussentemperatur", "temperature"),
     551: ("Reglerversion", "controller"),
     552: ("System Sonderbetriebsart", "special_mode"),
     553: ("VRC Hydraulikplan", "number"),
     554: ("VR71 Konfiguration", "number"),
-
     # Energiezaehler (Einheit laut Handbuch: kWh)
     560: ("Energiezaehler 1", "energy"),
     561: ("Energiezaehler 2", "energy"),
@@ -111,7 +105,6 @@ REGISTER_INFO = {
     565: ("Energiezaehler 6", "energy"),
     566: ("Energiezaehler 7", "energy"),
     567: ("Energiezaehler 8", "energy"),
-
     # Gateway-Diagnose
     3000: ("Gateway Version Major", "version"),
     3001: ("Gateway Version Minor", "version"),
@@ -174,10 +167,7 @@ def interpret_register(register, value, values):
 
     if value_type == "version":
         if all(reg in values for reg in (3000, 3001, 3002)):
-            return (
-                "Gateway-Version "
-                f"{values[3000]}.{values[3001]}.{values[3002]}"
-            )
+            return f"Gateway-Version {values[3000]}.{values[3001]}.{values[3002]}"
         return "Versionsbestandteil"
 
     if value_type == "pump":
