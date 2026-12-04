@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.0.0-beta.1](https://github.com/Duell10111/ha-vaillant-modbus/compare/v0.2.0...v1.0.0-beta.1) (2026-12-04)
+
+
+### ⚠ BREAKING CHANGES
+
+* Home Assistant 2026.9 or newer is required, and new entries support Modbus TCP only. Entries on a YAML modbus hub keep working until they are reconfigured.
+
+### Features
+
+* use Home Assistant's shared Modbus TCP connection ([70adf5d](https://github.com/Duell10111/ha-vaillant-modbus/commit/70adf5dd1299cd0e61830217ec8622700023be82))
+* warn when two entries read the same gateway ([80e5edb](https://github.com/Duell10111/ha-vaillant-modbus/commit/80e5edb6a0621686e546a90dcdb7fae2ef332f42))
+
+
+### Bug Fixes
+
+* point manifest links to Duell10111 repository ([96942ae](https://github.com/Duell10111/ha-vaillant-modbus/commit/96942ae973889c7f29f9cf5ad156dbb9ed740c53))
+* replace deprecated device registry APIs and require HA 2026.8 ([fa039e3](https://github.com/Duell10111/ha-vaillant-modbus/commit/fa039e3f8c60ab37e0561fcfc2811615d18f7a0a))
+* **vpn:** check the gateway through the tunnel and add optional NTP server ([fe9c316](https://github.com/Duell10111/ha-vaillant-modbus/commit/fe9c3167b0fc51447ff2f357b2010bbc6b47cc94))
+
+
+### Documentation
+
+* document gateway clock loss, local NTP and Gluetun log noise ([a2d0dec](https://github.com/Duell10111/ha-vaillant-modbus/commit/a2d0dec31f3877125df59d06459b9c42d11d618d))
+
 ## [0.2.0-beta.4](https://github.com/Duell10111/ha-vaillant-modbus/compare/v0.2.0-beta.3...v0.2.0-beta.4) (2026-09-21)
 
 
