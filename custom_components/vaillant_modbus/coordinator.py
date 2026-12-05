@@ -23,6 +23,9 @@ from .const import (
     DEFAULT_HEATING_CIRCUIT_ENABLED,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
+    ENERGY_COUNTER_CONFIRMATIONS,
+    ENERGY_COUNTER_MAX_POWER_W,
+    ENERGY_COUNTER_MAX_STEP_WH,
     HEATING_CIRCUIT_OPTIONS,
     LEGACY_ACCESS_MODE,
     MIN_SCAN_INTERVAL,
@@ -45,6 +48,36 @@ _LOGGER = logging.getLogger(__name__)
 # interval. This permits hardware added later to be discovered after a reload
 # without hammering a gateway that does not have that component.
 _OPTIONAL_PROBE_INTERVAL = timedelta(minutes=30)
+
+_WH_PER_UNIT = {"Wh": 1, "kWh": 1000}
+_COUNTER_DEFINITIONS = tuple(
+    definition
+    for definition in REGISTER_DEFINITIONS
+    if definition.state_class == "total_increasing" and definition.unit in _WH_PER_UNIT
+)
+
+
+@dataclass(slots=True)
+class _CounterState:
+    """Last accepted reading of an energy counter and any pending candidate."""
+
+    value: float
+    time: datetime
+    pending: float | None = None
+    pending_time: datetime | None = None
+    pending_count: int = 0
+
+
+def _counter_step_plausible(
+    previous: float, value: float, elapsed: timedelta, unit: str
+) -> bool:
+    """Return whether a counter may move from previous to value in elapsed."""
+    step_wh = (value - previous) * _WH_PER_UNIT[unit]
+    allowed_wh = max(
+        ENERGY_COUNTER_MAX_STEP_WH,
+        ENERGY_COUNTER_MAX_POWER_W * elapsed.total_seconds() / 3600,
+    )
+    return 0 <= step_wh <= allowed_wh
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,6 +140,7 @@ class VaillantCoordinator(DataUpdateCoordinator[VaillantData]):
         self._write_lock = asyncio.Lock()
         self._last_optional_probe: datetime | None = None
         self._reported_failed_blocks: set[str] = set()
+        self._counters: dict[str, _CounterState] = {}
 
     def _enabled_heating_circuits(self) -> tuple[int, ...]:
         """Return the heating circuits enabled for this entry."""
@@ -189,6 +223,66 @@ class VaillantCoordinator(DataUpdateCoordinator[VaillantData]):
             has_heater_1=has_heater_1,
             has_heater_2=has_heater_2,
         )
+
+    def _filter_counters(self, values: dict[str, Any], now: datetime) -> None:
+        """Hold back implausible energy counter readings in place.
+
+        A rejected reading is replaced by the last accepted value. It becomes
+        the new baseline only once it and the following readings have formed
+        a plausible series for ENERGY_COUNTER_CONFIRMATIONS polls in a row.
+        """
+        for definition in _COUNTER_DEFINITIONS:
+            key = definition.key
+            value = values.get(key)
+            if not isinstance(value, (int, float)) or isinstance(value, bool):
+                continue
+            state = self._counters.get(key)
+            if state is None:
+                self._counters[key] = _CounterState(value, now)
+                continue
+            unit = str(definition.unit)
+            if _counter_step_plausible(state.value, value, now - state.time, unit):
+                if state.pending is not None:
+                    _LOGGER.debug("Energy counter %s is plausible again", key)
+                self._counters[key] = _CounterState(value, now)
+                continue
+
+            if (
+                state.pending is not None
+                and state.pending_time is not None
+                and _counter_step_plausible(
+                    state.pending, value, now - state.pending_time, unit
+                )
+            ):
+                state.pending_count += 1
+            else:
+                state.pending_count = 1
+            state.pending = value
+            state.pending_time = now
+
+            if state.pending_count >= ENERGY_COUNTER_CONFIRMATIONS:
+                _LOGGER.warning(
+                    "Energy counter %s moved from %s to %s %s and stayed there "
+                    "for %s polls; accepting it as the new reading",
+                    key,
+                    state.value,
+                    value,
+                    unit,
+                    state.pending_count,
+                )
+                self._counters[key] = _CounterState(value, now)
+                continue
+
+            if state.pending_count == 1:
+                _LOGGER.warning(
+                    "Ignoring implausible energy counter %s: %s %s after %s %s",
+                    key,
+                    value,
+                    unit,
+                    state.value,
+                    unit,
+                )
+            values[key] = state.value
 
     def _optional_probe_due(self, now: datetime) -> bool:
         return (
@@ -297,6 +391,7 @@ class VaillantCoordinator(DataUpdateCoordinator[VaillantData]):
             available_blocks.add(block.key)
 
         values = self._decode_values(raw_registers, available_blocks)
+        self._filter_counters(values, now)
         failed_keys = set(failed_optional_blocks)
         for block_key in failed_keys - self._reported_failed_blocks:
             block = POLL_BLOCK_BY_KEY[block_key]

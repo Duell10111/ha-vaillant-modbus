@@ -148,6 +148,18 @@ Reserved registers, including register `0`, are never read or written.
 Holding registers use function `0x03`; single writable parameters use function
 `0x06`.
 
+### Energy counter plausibility
+
+The gateway occasionally reports one energy counter with the value of another
+for a single poll. Home Assistant would count both the jump and the drop back,
+which it takes for a meter reset, as consumption. The integration therefore
+holds back any counter reading that goes down, or that rises by more than
+25 kWh or by more than a 100 kW load could use since the last accepted reading
+(whichever is larger). The sensor keeps its last accepted value and a warning
+is logged. A new reading that stays consistent for three polls in a row, such
+as after a genuine meter reset, is accepted. The check starts from the first
+reading after Home Assistant starts or the entry is reloaded.
+
 ## Writing and safety
 
 The access mode decides whether the integration may write at all. In

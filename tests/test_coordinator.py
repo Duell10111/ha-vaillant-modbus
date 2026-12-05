@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import timedelta
 from typing import Any
 
 import pytest
@@ -17,6 +18,7 @@ from custom_components.vaillant_modbus.const import (
 )
 from custom_components.vaillant_modbus.coordinator import VaillantCoordinator
 from custom_components.vaillant_modbus.register import REGISTER_BY_KEY
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -250,3 +252,104 @@ async def test_disabled_circuit_stays_off_while_ebus_is_down(
 
     assert coordinator.data.values["ebus_active"] is False
     assert coordinator.data.capabilities.heating_circuits == (1, 3)
+
+
+def _uint64(value: int) -> list[int]:
+    return [(value >> shift) & 0xFFFF for shift in (48, 32, 16, 0)]
+
+
+def _heater_energy(heating_wh: int, hot_water_wh: int) -> list[int]:
+    """Block 1050: gas heating, gas hot water, electrical heating/hot water."""
+    return [0] * 8 + _uint64(heating_wh) + _uint64(hot_water_wh)
+
+
+async def _poll(
+    coordinator: VaillantCoordinator,
+    unit: MockUnit,
+    freezer: FrozenDateTimeFactory,
+    heating_wh: int,
+    hot_water_wh: int,
+    minutes: float = 15,
+) -> Any:
+    freezer.tick(timedelta(minutes=minutes))
+    unit.responses[1050] = _heater_energy(heating_wh, hot_water_wh)
+    await coordinator.async_refresh()
+    return coordinator.data.values["heater_1_electrical_energy_hot_water"]
+
+
+async def test_energy_counter_ignores_crossed_value(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """A single poll carrying another counter's value is not passed on.
+
+    Reproduces the gateway reporting the heating counter as hot-water energy
+    for one poll, followed by the correct value again.
+    """
+    unit = MockUnit(_active_responses())
+    coordinator = VaillantCoordinator(hass, _entry(hass), unit, 1)
+
+    assert await _poll(coordinator, unit, freezer, 4_574_532, 598_816) == 598_816
+    assert await _poll(coordinator, unit, freezer, 4_575_282, 4_575_282) == 598_816
+    assert await _poll(coordinator, unit, freezer, 4_576_013, 598_816) == 598_816
+    assert await _poll(coordinator, unit, freezer, 4_576_700, 599_234) == 599_234
+    assert coordinator.data.values["heater_1_electrical_energy_heating"] == 4_576_700
+
+
+async def test_energy_counter_ignores_single_drop(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """A counter that drops for one poll keeps its previous value."""
+    unit = MockUnit(_active_responses())
+    coordinator = VaillantCoordinator(hass, _entry(hass), unit, 1)
+
+    assert await _poll(coordinator, unit, freezer, 1_000, 598_816) == 598_816
+    assert await _poll(coordinator, unit, freezer, 1_000, 0) == 598_816
+    assert await _poll(coordinator, unit, freezer, 1_000, 599_000) == 599_000
+
+
+async def test_energy_counter_accepts_confirmed_reset(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """A genuine reset passes once it has been consistent for several polls."""
+    unit = MockUnit(_active_responses())
+    coordinator = VaillantCoordinator(hass, _entry(hass), unit, 1)
+
+    assert await _poll(coordinator, unit, freezer, 1_000, 598_816) == 598_816
+    assert await _poll(coordinator, unit, freezer, 1_000, 10) == 598_816
+    assert await _poll(coordinator, unit, freezer, 1_000, 200) == 598_816
+    assert await _poll(coordinator, unit, freezer, 1_000, 900) == 900
+    assert await _poll(coordinator, unit, freezer, 1_000, 1_500) == 1_500
+
+
+async def test_energy_counter_allows_growth_after_outage(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """The allowed step grows with the time since the last accepted reading."""
+    unit = MockUnit(_active_responses())
+    coordinator = VaillantCoordinator(hass, _entry(hass), unit, 1)
+
+    assert await _poll(coordinator, unit, freezer, 1_000, 598_816) == 598_816
+    assert (
+        await _poll(coordinator, unit, freezer, 1_000, 698_816, minutes=24 * 60)
+        == 698_816
+    )
+
+
+async def test_energy_counter_in_kwh_uses_same_limits(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """System counters in kWh are bounded by the same energy allowance."""
+    unit = MockUnit(_active_responses())
+    coordinator = VaillantCoordinator(hass, _entry(hass), unit, 1)
+    key = "system_electrical_energy_hot_water"
+
+    unit.responses[560] = [0, 0, 0, 4575, 0, 0, 0, 598]
+    await coordinator.async_refresh()
+    freezer.tick(timedelta(minutes=15))
+    unit.responses[560] = [0, 0, 0, 4576, 0, 0, 0, 4576]
+    await coordinator.async_refresh()
+    assert coordinator.data.values[key] == 598
+    freezer.tick(timedelta(minutes=15))
+    unit.responses[560] = [0, 0, 0, 4577, 0, 0, 0, 599]
+    await coordinator.async_refresh()
+    assert coordinator.data.values[key] == 599
